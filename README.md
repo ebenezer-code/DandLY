@@ -1,4 +1,4 @@
-## DandLY is a file storage system clone built using NextTS, Tailwind CSS, Convex backend and Clerk for authentication and User Management.
+## DandLY is a file storage system clone built using NextTS, Tailwind CSS, Convex backend and Clerk for authentication and User Management, and a PHE scheme for the data.
 ## Software Development Life Cycle
 The methodology for this project is a combination of Agile and waterfall. Agile in the development of the web portion of the system because of flexibility and waterfall for the development of the encryption module because of rigidity.
 ![image](https://github.com/user-attachments/assets/564ed399-b1b3-4bc7-89f2-99450a0e946e)
