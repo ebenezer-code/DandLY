@@ -189,7 +189,7 @@ To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-dat
 
 ## Running the Project
 ### Prerequisites
-•	Node.js 20 or later and npm
+•	Node.js 20.9 or later and npm
 •	A [Convex](https://convex.dev) account
 •	A [Clerk](https://clerk.com) application with Organizations enabled, and a JWT template named `convex`
 
@@ -217,6 +217,15 @@ To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-dat
    cd my-app
    npm run dev
    ```
+
+### Running the tests
+```bash
+cd my-app
+npm test            # 50 tests: encryption library and Convex backend rules
+npm run typecheck   # TypeScript for the app and the Convex functions
+npm run lint
+```
+The tests cover the Paillier and AES code, passphrase handling and CSV parsing (`lib/**/*.test.ts`), and the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs all three checks on every push and pull request.
 
 ### Deployment
 The app is deployed on Vercel with the root directory set to `my-app`. The Vercel project needs `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as environment variables. Every push to `main` deploys automatically.
