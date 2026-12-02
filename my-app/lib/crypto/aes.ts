@@ -6,8 +6,11 @@
 export const PBKDF2_ITERATIONS = 600_000; // OWASP recommendation for PBKDF2-HMAC-SHA256
 const IV_BYTES = 12; // standard GCM nonce size
 
-export function randomBytes(length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
+// Byte arrays backed by a regular ArrayBuffer, which is what Web Crypto accepts.
+export type Bytes = Uint8Array<ArrayBuffer>;
+
+export function randomBytes(length: number): Bytes {
+  const bytes = new Uint8Array(new ArrayBuffer(length));
   crypto.getRandomValues(bytes);
   return bytes;
 }
@@ -21,15 +24,15 @@ export function toBase64(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(binary);
 }
 
-export function fromBase64(base64: string): Uint8Array {
+export function fromBase64(base64: string): Bytes {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
 /** Derives a non-extractable AES-256-GCM key from a passphrase. */
-export async function deriveKey(passphrase: string, salt: Uint8Array, iterations = PBKDF2_ITERATIONS): Promise<CryptoKey> {
+export async function deriveKey(passphrase: string, salt: Bytes, iterations = PBKDF2_ITERATIONS): Promise<CryptoKey> {
   const baseKey = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(passphrase),
@@ -46,16 +49,16 @@ export async function deriveKey(passphrase: string, salt: Uint8Array, iterations
   );
 }
 
-export type EncryptedBlob = { iv: string; ciphertext: Uint8Array };
+export type EncryptedBlob = { iv: string; ciphertext: Bytes };
 
-export async function encryptBytes(key: CryptoKey, data: ArrayBuffer | Uint8Array): Promise<EncryptedBlob> {
+export async function encryptBytes(key: CryptoKey, data: ArrayBuffer | Bytes): Promise<EncryptedBlob> {
   const iv = randomBytes(IV_BYTES);
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
   return { iv: toBase64(iv), ciphertext: new Uint8Array(ciphertext) };
 }
 
 /** Throws if the key is wrong or the data was tampered with (GCM authentication). */
-export async function decryptBytes(key: CryptoKey, iv: string, ciphertext: ArrayBuffer | Uint8Array): Promise<ArrayBuffer> {
+export async function decryptBytes(key: CryptoKey, iv: string, ciphertext: ArrayBuffer | Bytes): Promise<ArrayBuffer> {
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, key, ciphertext);
 }
 

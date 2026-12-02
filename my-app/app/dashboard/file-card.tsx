@@ -106,33 +106,34 @@ async function downloadFile(file: FileWithUrl, keys: UnlockedKeys | null) {
 
 /** For encrypted images: decrypts the bytes and returns a temporary blob: URL for preview. */
 function useDecryptedPreview(file: FileWithUrl, keys: UnlockedKeys | null) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const shouldDecrypt = file.type === "image" && !!file.encryption && !!keys && !!file.url;
+  // Results are tagged with the request they belong to, so a stale preview (e.g. after
+  // locking the workspace) is ignored rather than having to be reset inside the effect.
+  const [result, setResult] = useState<{ request: string; url: string | null; failed: boolean } | null>(null);
+  const request = file.type === "image" && file.encryption && keys && file.url ? `${file._id}:${file.url}` : null;
 
   useEffect(() => {
-    if (!shouldDecrypt || !keys) {
-      setPreviewUrl(null);
-      return;
-    }
+    if (!request || !keys) return;
     let cancelled = false;
     let objectUrl: string | null = null;
-    setFailed(false);
     decryptToBlob(file, keys)
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
-        setPreviewUrl(objectUrl);
+        setResult({ request, url: objectUrl, failed: false });
       })
-      .catch(() => !cancelled && setFailed(true));
+      .catch(() => {
+        if (!cancelled) setResult({ request, url: null, failed: true });
+      });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
+    // `file` is covered by `request` (its id and URL); re-running on every new object would re-decrypt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shouldDecrypt, file._id, file.url, keys]);
+  }, [request, keys]);
 
-  return { previewUrl, failed };
+  const current = result?.request === request ? result : null;
+  return { previewUrl: current?.url ?? null, failed: current?.failed ?? false };
 }
 
 function FileCardActions({ file }: { file: FileWithUrl }) {

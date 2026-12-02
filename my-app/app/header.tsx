@@ -3,10 +3,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   OrganizationSwitcher,
+  Show,
   SignInButton,
   SignUpButton,
-  SignedIn,
-  SignedOut,
   UserButton,
 } from "@clerk/nextjs";
 import { ArrowRight } from "lucide-react";
@@ -33,7 +32,7 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-3">
-          <SignedIn>
+          <Show when="signed-in">
             {isDashboard ? (
               <OrganizationSwitcher
                 afterSelectOrganizationUrl="/dashboard/files"
@@ -48,16 +47,16 @@ export function Header() {
                 </Link>
               </Button>
             )}
-            <UserButton afterSignOutUrl="/" />
-          </SignedIn>
-          <SignedOut>
+            <UserButton />
+          </Show>
+          <Show when="signed-out">
             <SignInButton mode="modal" forceRedirectUrl="/dashboard/files">
               <Button variant="ghost" size="sm">Sign in</Button>
             </SignInButton>
             <SignUpButton mode="modal" forceRedirectUrl="/dashboard/files">
               <Button size="sm">Get started</Button>
             </SignUpButton>
-          </SignedOut>
+          </Show>
         </div>
       </div>
     </header>
