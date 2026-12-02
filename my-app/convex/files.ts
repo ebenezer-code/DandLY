@@ -3,20 +3,17 @@ import { mutation, query, QueryCtx, MutationCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 
 import { findUser } from "./users";
-import { supportedFileTypes } from "./schema";
+import { fileEncryption, supportedFileTypes } from "./schema";
 
-export const generateUploadUrl = mutation(async (ctx) => {
-    const userIdentity = await ctx.auth.getUserIdentity();
-    if (!userIdentity) {
-        throw new ConvexError("You must be logged in");
-    }
-    return await ctx.storage.generateUploadUrl();
-});
+// Paillier ciphertexts per encryptedColumns document (each is ~1 KB of hex).
+const COLUMN_CHUNK_SIZE = 200;
+// Must match MAX_ENCRYPTED_CELLS in lib/csv.ts.
+const MAX_ENCRYPTED_CELLS = 500;
 
 
 // Works out whether the signed-in user can use this org, and whether they are an admin of it.
 // Returns null (rather than throwing) when there is no access, so queries can return [] safely.
-async function getOrgAccess(ctx: QueryCtx | MutationCtx, orgID: string) {
+export async function getOrgAccess(ctx: QueryCtx | MutationCtx, orgID: string) {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
 
@@ -52,27 +49,79 @@ async function getManageableFile(ctx: MutationCtx, fileId: Id<"files">) {
 }
 
 
+// Checks access before handing out an upload URL, so rejected uploads never reach storage.
+export const generateUploadUrl = mutation({
+    args: { orgID: v.string() },
+    async handler(ctx, args) {
+        const access = await getOrgAccess(ctx, args.orgID);
+        if (!access) {
+            throw new ConvexError("You do not have access to this workspace");
+        }
+        return await ctx.storage.generateUploadUrl();
+    },
+});
+
+
 export const createFile = mutation({
     args: {
         name: v.string(),
         orgID: v.string(),
         fileId: v.id("_storage"),
         type: supportedFileTypes,
+        encryption: fileEncryption,
+        // Paillier-encrypted numeric CSV columns (CSV files only).
+        encryptedColumns: v.optional(v.array(v.object({
+            columnIndex: v.number(),
+            name: v.string(),
+            decimals: v.number(),
+            values: v.array(v.string()),
+        }))),
     },
     async handler(ctx, args) {
         const access = await getOrgAccess(ctx, args.orgID);
         if (!access) {
-            throw new ConvexError("You do not have access to this organization");
+            throw new ConvexError("You do not have access to this workspace");
         }
 
-        await ctx.db.insert("files", {
+        const keys = await ctx.db.query("workspaceKeys")
+            .withIndex("by_orgID", (q) => q.eq("orgID", args.orgID))
+            .first();
+        if (!keys) {
+            throw new ConvexError("Set up encryption for this workspace before uploading");
+        }
+
+        const columns = args.encryptedColumns ?? [];
+        if (columns.length > 0 && args.type !== "csv") {
+            throw new ConvexError("Only CSV files can have encrypted columns");
+        }
+        const cellCount = columns.reduce((total, column) => total + column.values.length, 0);
+        if (cellCount > MAX_ENCRYPTED_CELLS) {
+            throw new ConvexError(`At most ${MAX_ENCRYPTED_CELLS} encrypted cells are allowed per file`);
+        }
+
+        const fileId = await ctx.db.insert("files", {
             name: args.name,
             orgID: args.orgID,
             fileId: args.fileId,
             type: args.type,
             userId: access.user._id,
             isDeleted: false,
+            encryption: args.encryption,
         });
+
+        for (const column of columns) {
+            for (let start = 0, chunk = 0; start < column.values.length; start += COLUMN_CHUNK_SIZE, chunk++) {
+                await ctx.db.insert("encryptedColumns", {
+                    fileId,
+                    orgID: args.orgID,
+                    columnIndex: column.columnIndex,
+                    name: column.name,
+                    decimals: column.decimals,
+                    chunk,
+                    values: column.values.slice(start, start + COLUMN_CHUNK_SIZE),
+                });
+            }
+        }
     },
 });
 
@@ -156,6 +205,11 @@ export const deleteFilePermanently = mutation({
             .withIndex("by_fileId", (q) => q.eq("fileId", file._id))
             .collect();
         await Promise.all(favorites.map((favorite) => ctx.db.delete(favorite._id)));
+
+        const columns = await ctx.db.query("encryptedColumns")
+            .withIndex("by_fileId", (q) => q.eq("fileId", file._id))
+            .collect();
+        await Promise.all(columns.map((column) => ctx.db.delete(column._id)));
 
         await ctx.storage.delete(file.fileId);
         await ctx.db.delete(file._id);

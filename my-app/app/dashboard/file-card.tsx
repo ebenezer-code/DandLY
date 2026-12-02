@@ -1,16 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useMutation } from "convex/react";
 import {
+  Calculator,
   Download,
   FileSpreadsheet,
   FileText,
   FileType2,
   Image as ImageIcon,
+  Lock,
   LucideIcon,
   MoreVertical,
+  ShieldCheck,
   Star,
   StarOff,
   Trash2,
@@ -39,6 +42,10 @@ import { useToast } from "@/components/ui/use-toast";
 import { api } from "@/convex/_generated/api";
 import { Doc } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
+import { decryptBytes } from "@/lib/crypto/aes";
+import { UnlockedKeys } from "@/lib/crypto/workspace-keys";
+import { useUnlockedKeys } from "./encryption-provider";
+import { ColumnTotalsDialog } from "./column-totals-dialog";
 
 export type FileWithUrl = FunctionReturnType<typeof api.files.getFiles>[number];
 
@@ -57,7 +64,80 @@ function formatDate(timestamp: number) {
   });
 }
 
+const extensions: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "application/pdf": "pdf",
+  "text/csv": "csv",
+  "application/vnd.ms-excel": "csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
+
+/** Downloads the ciphertext from storage and decrypts it in the browser. */
+async function decryptToBlob(file: FileWithUrl, keys: UnlockedKeys): Promise<Blob> {
+  if (!file.url || !file.encryption) throw new Error("File is not encrypted");
+  const response = await fetch(file.url);
+  if (!response.ok) throw new Error(`Download failed with status ${response.status}`);
+  const plain = await decryptBytes(keys.aesKey, file.encryption.iv, await response.arrayBuffer());
+  return new Blob([plain], { type: file.encryption.mimeType });
+}
+
+async function downloadFile(file: FileWithUrl, keys: UnlockedKeys | null) {
+  if (!file.encryption) {
+    if (file.url) window.open(file.url, "_blank");
+    return;
+  }
+  if (!keys) throw new Error("Unlock the workspace to download this file");
+
+  const blob = await decryptToBlob(file, keys);
+  const extension = extensions[file.encryption.mimeType] ?? file.type;
+  const fileName = file.name.toLowerCase().endsWith(`.${extension}`) ? file.name : `${file.name}.${extension}`;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+}
+
+/** For encrypted images: decrypts the bytes and returns a temporary blob: URL for preview. */
+function useDecryptedPreview(file: FileWithUrl, keys: UnlockedKeys | null) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const shouldDecrypt = file.type === "image" && !!file.encryption && !!keys && !!file.url;
+
+  useEffect(() => {
+    if (!shouldDecrypt || !keys) {
+      setPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setFailed(false);
+    decryptToBlob(file, keys)
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldDecrypt, file._id, file.url, keys]);
+
+  return { previewUrl, failed };
+}
+
 function FileCardActions({ file }: { file: FileWithUrl }) {
+  const keys = useUnlockedKeys();
+  const [isTotalsOpen, setIsTotalsOpen] = useState(false);
   const deleteFile = useMutation(api.files.deleteFile);
   const restoreFile = useMutation(api.files.restoreFile);
   const deleteFilePermanently = useMutation(api.files.deleteFilePermanently);
@@ -101,6 +181,15 @@ function FileCardActions({ file }: { file: FileWithUrl }) {
         </AlertDialogContent>
       </AlertDialog>
 
+      {file.type === "csv" && file.encryption && (
+        <ColumnTotalsDialog
+          fileId={file._id}
+          fileName={file.name}
+          open={isTotalsOpen}
+          onOpenChange={setIsTotalsOpen}
+        />
+      )}
+
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground" aria-label="File actions">
@@ -109,9 +198,25 @@ function FileCardActions({ file }: { file: FileWithUrl }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {file.url && (
-            <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => window.open(file.url!, "_blank")}>
+            <DropdownMenuItem
+              className="gap-2 cursor-pointer"
+              disabled={!!file.encryption && !keys}
+              onClick={() => downloadFile(file, keys).catch((err) =>
+                toast({ variant: "destructive", title: "Download failed", description: err.message }))}
+            >
               <Download className="h-4 w-4" />
-              Download
+              {file.encryption && !keys ? "Unlock to download" : "Download"}
+            </DropdownMenuItem>
+          )}
+
+          {file.type === "csv" && file.encryption && (
+            <DropdownMenuItem
+              className="gap-2 cursor-pointer"
+              disabled={!keys}
+              onClick={() => setIsTotalsOpen(true)}
+            >
+              <Calculator className="h-4 w-4" />
+              Encrypted column totals
             </DropdownMenuItem>
           )}
 
@@ -173,8 +278,19 @@ function FileCardActions({ file }: { file: FileWithUrl }) {
 }
 
 export function FileCard({ file }: { file: FileWithUrl }) {
+  const { toast } = useToast();
+  const keys = useUnlockedKeys();
+  const { previewUrl, failed } = useDecryptedPreview(file, keys);
   const type = fileTypes[file.type];
   const TypeIcon = type.icon;
+  const isLocked = !!file.encryption && !keys;
+  // Plain (pre-encryption) images can use the storage URL directly; encrypted ones need decrypting.
+  const imageSrc = file.type === "image" ? (file.encryption ? previewUrl : file.url) : null;
+
+  function openFile() {
+    downloadFile(file, keys).catch((err) =>
+      toast({ variant: "destructive", title: "Couldn't open file", description: err.message }));
+  }
 
   return (
     <div
@@ -185,15 +301,26 @@ export function FileCard({ file }: { file: FileWithUrl }) {
     >
       <button
         type="button"
-        onClick={() => file.url && window.open(file.url, "_blank")}
-        disabled={!file.url}
+        onClick={openFile}
+        disabled={!file.url || isLocked}
         className="relative aspect-[4/3] overflow-hidden border-b bg-gray-50 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${file.name}`}
       >
-        {file.type === "image" && file.url ? (
+        {imageSrc && file.encryption ? (
+          // Decrypted blob: URLs can't go through next/image's optimizer.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            alt={file.name}
+            src={imageSrc}
+            className={cn(
+              "absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]",
+              file.isDeleted && "grayscale",
+            )}
+          />
+        ) : imageSrc ? (
           <Image
             alt={file.name}
-            src={file.url}
+            src={imageSrc}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1536px) 33vw, 25vw"
             className={cn(
@@ -202,10 +329,12 @@ export function FileCard({ file }: { file: FileWithUrl }) {
             )}
           />
         ) : (
-          <div className="flex h-full items-center justify-center">
+          <div className="flex h-full flex-col items-center justify-center gap-3">
             <div className={cn("flex h-16 w-16 items-center justify-center rounded-2xl", type.color)}>
-              <TypeIcon className="h-8 w-8" />
+              {isLocked ? <Lock className="h-7 w-7" /> : <TypeIcon className="h-8 w-8" />}
             </div>
+            {isLocked && <span className="text-xs font-medium text-muted-foreground">Locked</span>}
+            {failed && <span className="text-xs font-medium text-destructive">Couldn&apos;t decrypt preview</span>}
           </div>
         )}
 
@@ -225,9 +354,18 @@ export function FileCard({ file }: { file: FileWithUrl }) {
             <p className="truncate font-medium leading-tight" title={file.name}>
               {file.name}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
               {type.label} · {formatDate(file._creationTime)}
             </p>
+            {file.encryption ? (
+              <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                <ShieldCheck className="h-3 w-3" /> End-to-end encrypted
+              </span>
+            ) : (
+              <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                Not encrypted
+              </span>
+            )}
           </div>
           <FileCardActions file={file} />
         </div>

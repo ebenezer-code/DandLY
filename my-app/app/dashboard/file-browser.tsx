@@ -1,12 +1,13 @@
 "use client";
 import { useState } from "react";
-import { useOrganization, useUser } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import { FolderOpen, LucideIcon, Search, SearchX, Star, Trash2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Input } from "@/components/ui/input";
 import { FileCard } from "./file-card";
 import { UploadButton } from "./upload-button";
+import { EncryptionPanel } from "./encryption-panel";
+import { useOrgId } from "./use-org-id";
 
 type View = "all" | "favorites" | "trash";
 
@@ -15,7 +16,7 @@ const content: Record<View, { title: string; subtitle: string; emptyTitle: strin
     title: "All files",
     subtitle: "Everything in this workspace.",
     emptyTitle: "No files yet",
-    emptyText: "Upload your first file to get started. Images, PDFs, CSVs and Word documents are supported.",
+    emptyText: "Upload your first file to get started. Files are encrypted in your browser before upload.",
     icon: FolderOpen,
   },
   favorites: {
@@ -64,14 +65,8 @@ function LoadingGrid() {
 }
 
 export function FileBrowser({ view }: { view: View }) {
-  const organization = useOrganization();
-  const user = useUser();
+  const orgID = useOrgId();
   const [search, setSearch] = useState("");
-
-  let orgID: string | undefined = undefined;
-  if (organization.isLoaded && user.isLoaded) {
-    orgID = organization.organization?.id ?? user.user?.id;
-  }
   const files = useQuery(api.files.getFiles, orgID ? { orgID, view } : "skip");
   const page = content[view];
 
@@ -90,6 +85,8 @@ export function FileBrowser({ view }: { view: View }) {
         </div>
         {view !== "trash" && <UploadButton />}
       </div>
+
+      <EncryptionPanel />
 
       {files && files.length > 0 && (
         <div className="relative mb-6 max-w-md">
