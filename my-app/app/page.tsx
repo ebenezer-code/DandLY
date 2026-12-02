@@ -2,15 +2,17 @@ import Link from "next/link";
 import { SignInButton, SignUpButton, SignedIn, SignedOut } from "@clerk/nextjs";
 import {
   ArrowRight,
+  Calculator,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   FileType2,
   Image as ImageIcon,
-  RefreshCw,
+  KeyRound,
+  Lock,
   ShieldCheck,
   Star,
   Trash2,
-  UploadCloud,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,15 +20,21 @@ import { Logo } from "@/components/logo";
 
 const features = [
   {
-    icon: UploadCloud,
-    title: "Upload in seconds",
-    text: "Images, PDFs, spreadsheets and Word documents, with instant previews for images.",
+    icon: Lock,
+    title: "End-to-end encrypted",
+    text: "Files are encrypted with AES-256 in your browser before upload. The server only ever stores scrambled data.",
     color: "bg-indigo-50 text-indigo-600",
+  },
+  {
+    icon: Calculator,
+    title: "Compute on encrypted data",
+    text: "Paillier homomorphic encryption lets the server total your CSV columns and storage without seeing a single value.",
+    color: "bg-violet-50 text-violet-600",
   },
   {
     icon: Users,
     title: "Built for teams",
-    text: "Create an organization and everyone in it works from the same set of files.",
+    text: "Create an organization and share one workspace passphrase. Everyone in it works from the same files.",
     color: "bg-sky-50 text-sky-600",
   },
   {
@@ -47,18 +55,30 @@ const features = [
     text: "Deleted files go to the trash first, so a wrong click is never permanent.",
     color: "bg-rose-50 text-rose-600",
   },
+];
+
+const securitySteps = [
   {
-    icon: RefreshCw,
-    title: "Always in sync",
-    text: "Changes appear for everyone instantly. No refreshing, no stale lists.",
-    color: "bg-violet-50 text-violet-600",
+    icon: KeyRound,
+    title: "Your passphrase, your keys",
+    text: "Each workspace has a passphrase that never leaves your device. Your browser turns it into the keys that lock and unlock your files.",
+  },
+  {
+    icon: Lock,
+    title: "Encrypted before upload",
+    text: "Every file is sealed with AES-256-GCM on your device. If anyone tampers with the stored file, it simply won't open.",
+  },
+  {
+    icon: Calculator,
+    title: "Maths without decrypting",
+    text: "Numbers in your CSVs are encrypted with the Paillier scheme, so the server can add them up while they stay encrypted. Only you can read the result.",
   },
 ];
 
 const steps = [
-  { title: "Create your account", text: "Sign up in a few seconds with email or a social login." },
-  { title: "Invite your team", text: "Create an organization and add teammates as admins or members." },
-  { title: "Upload and organize", text: "Add files, star favorites and keep everything tidy together." },
+  { title: "Create your account", text: "Sign up in a few seconds with email or a social login, then invite your team if you like." },
+  { title: "Set a workspace passphrase", text: "Choose a passphrase to generate your encryption keys. Share it only with people who should open your files." },
+  { title: "Upload with confidence", text: "Every file is encrypted automatically before upload, then previewed and downloaded right in your browser." },
 ];
 
 function PrimaryCta({ size = "lg" }: { size?: "lg" | "default" }) {
@@ -104,6 +124,9 @@ function ProductPreview() {
           <span className="h-3 w-3 rounded-full bg-gray-300" />
           <span className="h-3 w-3 rounded-full bg-gray-300" />
           <span className="ml-4 h-5 w-48 rounded-md bg-gray-200/70" />
+          <span className="ml-auto flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+            <Lock className="h-3 w-3" /> End-to-end encrypted
+          </span>
         </div>
         <div className="flex">
           <div className="hidden sm:flex w-44 flex-col gap-1 border-r p-4">
@@ -143,18 +166,19 @@ export default function Home() {
 
         <div className="container mx-auto pt-20 pb-16 md:pt-28 text-center">
           <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border bg-white/70 px-4 py-1.5 text-sm text-muted-foreground shadow-sm">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            File storage for individuals and teams
+            <Lock className="h-3.5 w-3.5 text-emerald-600" />
+            End-to-end encrypted file storage
           </div>
           <h1 className="mx-auto max-w-4xl text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight text-gray-900">
             Your team&apos;s files,{" "}
             <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
-              organized and in one place
+              encrypted before they leave your device
             </span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            DandLY lets you upload, preview and share files with your organization, with clear
-            control over who can delete what and a trash that has your back.
+            DandLY encrypts every file in your browser, so the server stores data it can&apos;t read.
+            With homomorphic encryption, it can still add up the numbers in your spreadsheets,
+            without ever seeing them.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
             <PrimaryCta />
@@ -178,7 +202,7 @@ export default function Home() {
               Everything you need to manage files
             </h2>
             <p className="mt-4 text-lg text-muted-foreground">
-              Simple enough for personal use, structured enough for a whole team.
+              Strong encryption without getting in the way of everyday work.
             </p>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -194,6 +218,69 @@ export default function Home() {
                 <p className="mt-2 text-muted-foreground leading-relaxed">{text}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Security */}
+      <section id="security" className="scroll-mt-16 border-t bg-gray-950 text-white">
+        <div className="container mx-auto grid gap-16 py-24 lg:grid-cols-2 lg:items-center">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-wider text-indigo-400">Security</p>
+            <h2 className="mt-3 text-3xl md:text-4xl font-bold tracking-tight">
+              Private by design, useful by default
+            </h2>
+            <p className="mt-4 text-lg text-gray-400">
+              Most storage services can read your files. DandLY can&apos;t: the keys stay with you. And
+              thanks to partially homomorphic encryption (PHE), the server can still do useful work
+              on your encrypted data.
+            </p>
+            <div className="mt-10 space-y-8">
+              {securitySteps.map(({ icon: Icon, title, text }) => (
+                <div key={title} className="flex gap-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-300 ring-1 ring-inset ring-indigo-400/20">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold">{title}</h3>
+                    <p className="mt-1 text-gray-400 leading-relaxed">{text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* What the server sees: a decorative before/after of a CSV column total */}
+          <div aria-hidden="true" className="rounded-2xl border border-white/10 bg-white/5 p-6 shadow-2xl">
+            <div className="mb-5 flex items-center gap-2 text-sm font-medium text-gray-300">
+              <EyeOff className="h-4 w-4 text-indigo-300" />
+              What the server sees
+            </div>
+            <div className="space-y-2 font-mono text-xs">
+              {["5f3a9c…e21b07", "a81d44…09fc3e", "1c7be0…77d4a2"].map((ciphertext, i) => (
+                <div key={ciphertext} className="flex items-center justify-between gap-3 rounded-md bg-black/30 px-3 py-2">
+                  <span className="text-gray-500">revenue[{i}]</span>
+                  <span className="truncate text-gray-300">0x{ciphertext}</span>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-3 rounded-md border border-indigo-400/30 bg-indigo-500/10 px-3 py-2">
+                <span className="text-indigo-300">sum (computed encrypted)</span>
+                <span className="truncate text-indigo-200">0x9be41f…c03d58</span>
+              </div>
+            </div>
+            <div className="my-5 flex items-center gap-3 text-xs text-gray-500">
+              <div className="h-px flex-1 bg-white/10" />
+              decrypted only in your browser
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
+            <div className="flex items-center justify-between rounded-lg bg-white px-4 py-3 text-gray-900">
+              <span className="text-sm font-medium">Revenue total</span>
+              <span className="text-lg font-bold tabular-nums">1,000.24</span>
+            </div>
+            <p className="mt-5 text-xs leading-relaxed text-gray-500">
+              AES-256-GCM for files · 2048-bit Paillier for numbers · PBKDF2 key derivation. File
+              names and types stay visible so you can search and sort.
+            </p>
           </div>
         </div>
       </section>
@@ -227,7 +314,7 @@ export default function Home() {
             Ready to get organized?
           </h2>
           <p className="relative mx-auto mt-4 max-w-xl text-lg text-indigo-100">
-            Create your free account and upload your first file in under a minute.
+            Create your free account, set a passphrase, and upload your first encrypted file in under a minute.
           </p>
           <div className="relative mt-8 flex justify-center">
             <SignedIn>
@@ -255,10 +342,11 @@ export default function Home() {
         <div className="container mx-auto flex flex-col md:flex-row items-center justify-between gap-6 py-10">
           <div className="flex flex-col items-center md:items-start gap-2">
             <Logo />
-            <p className="text-sm text-muted-foreground">File storage for individuals and teams.</p>
+            <p className="text-sm text-muted-foreground">End-to-end encrypted file storage for teams.</p>
           </div>
           <nav className="flex items-center gap-6 text-sm text-muted-foreground">
             <a href="#features" className="hover:text-foreground transition-colors">Features</a>
+            <a href="#security" className="hover:text-foreground transition-colors">Security</a>
             <a href="#how-it-works" className="hover:text-foreground transition-colors">How it works</a>
             <SignedIn>
               <Link href="/dashboard/files" className="hover:text-foreground transition-colors">Dashboard</Link>

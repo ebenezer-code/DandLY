@@ -26,6 +26,7 @@ export function Header() {
           {isHome && (
             <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
               <a href="#features" className="hover:text-foreground transition-colors">Features</a>
+              <a href="#security" className="hover:text-foreground transition-colors">Security</a>
               <a href="#how-it-works" className="hover:text-foreground transition-colors">How it works</a>
             </nav>
           )}
