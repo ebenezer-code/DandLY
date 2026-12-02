@@ -183,7 +183,9 @@ The upload dialog encrypts the file in the browser and shows its progress ("Encr
 
 #### Encrypted CSV analysis
 For CSV files, the **Encrypted column totals** dialog shows the sum and average of each numeric column. The server calculates the sums on Paillier-encrypted values without decrypting them, and the browser decrypts only the totals. The dialog also shows a stored ciphertext and the encrypted sum, to demonstrate what the server actually works with.
-<!-- Screenshot: encrypted column totals dialog -->
+To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-data/sales.csv). The expected totals are Price 64.84, Quantity 42 and Revenue 243.57.
+
+![Encrypted column totals dialog](docs/screenshots/csv-column-totals.png)
 
 ## Running the Project
 ### Prerequisites
