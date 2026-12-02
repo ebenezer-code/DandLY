@@ -7,8 +7,8 @@ import { Toaster } from "@/components/ui/toaster";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Landing",
-  description: "Created by EbenCode",
+  title: "DandLY - File storage for teams",
+  description: "Upload, organize and share files with your organization. Created by EbenCode.",
 };
 
 export default function RootLayout({

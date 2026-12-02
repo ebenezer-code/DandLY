@@ -26,14 +26,18 @@ http.route({
         case "user.created":
           await ctx.runMutation(internal.users.createUser, {
             tokenIdentifier: `https://handy-pig-74.clerk.accounts.dev|${result.data.id}`,
+            name: [result.data.first_name, result.data.last_name].filter(Boolean).join(" ") || undefined,
+            image: result.data.image_url,
           });
           break;
-         case "organizationMembership.created": 
-            await ctx.runMutation(internal.users.addOrgIdToUser, {
-              tokenIdentifier: `https://handy-pig-74.clerk.accounts.dev|${result.data.public_user_data.user_id}`,
-              orgID: result.data.organization.id,
-            });
-            break;
+        case "organizationMembership.created":
+        case "organizationMembership.updated":
+          await ctx.runMutation(internal.users.addOrgIdToUser, {
+            tokenIdentifier: `https://handy-pig-74.clerk.accounts.dev|${result.data.public_user_data.user_id}`,
+            orgID: result.data.organization.id,
+            role: result.data.role === "org:admin" ? "admin" : "member",
+          });
+          break;
       }
 
       return new Response(null, {
