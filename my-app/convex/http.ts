@@ -5,54 +5,68 @@ import { httpAction } from "./_generated/server";
 
 const http = httpRouter();
 
+// Matches the tokenIdentifier Convex builds from a Clerk session: "<issuer>|<clerk user id>".
+function tokenIdentifierFor(clerkUserId: string) {
+  return `https://${process.env.CLERK_HOSTNAME}|${clerkUserId}`;
+}
+
 http.route({
   path: "/clerk",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
     const payloadString = await request.text();
-    const headerPayload = request.headers;
+    const headers = request.headers;
 
+    let event;
     try {
-      const result = await ctx.runAction(internal.clerk.fulfill, {
+      event = await ctx.runAction(internal.clerk.fulfill, {
         payload: payloadString,
         headers: {
-          "svix-id": headerPayload.get("svix-id")!,
-          "svix-timestamp": headerPayload.get("svix-timestamp")!,
-          "svix-signature": headerPayload.get("svix-signature")!,
+          "svix-id": headers.get("svix-id") ?? "",
+          "svix-timestamp": headers.get("svix-timestamp") ?? "",
+          "svix-signature": headers.get("svix-signature") ?? "",
         },
       });
+    } catch (err) {
+      console.error("Clerk webhook verification failed", err);
+      return new Response("Invalid webhook signature", { status: 400 });
+    }
 
-      switch (result.type) {
+    try {
+      switch (event.type) {
         case "user.created":
-          await ctx.runMutation(internal.users.createUser, {
-            tokenIdentifier: `https://handy-pig-74.clerk.accounts.dev|${result.data.id}`,
-            name: [result.data.first_name, result.data.last_name].filter(Boolean).join(" ") || undefined,
-            image: result.data.image_url,
+        case "user.updated":
+          await ctx.runMutation(internal.users.upsertUser, {
+            tokenIdentifier: tokenIdentifierFor(event.data.id),
+            name: [event.data.first_name, event.data.last_name].filter(Boolean).join(" ") || undefined,
+            image: event.data.image_url,
           });
           break;
+
         case "organizationMembership.created":
         case "organizationMembership.updated":
           await ctx.runMutation(internal.users.addOrgIdToUser, {
-            tokenIdentifier: `https://handy-pig-74.clerk.accounts.dev|${result.data.public_user_data.user_id}`,
-            orgID: result.data.organization.id,
-            role: result.data.role === "org:admin" ? "admin" : "member",
+            tokenIdentifier: tokenIdentifierFor(event.data.public_user_data.user_id),
+            orgID: event.data.organization.id,
+            role: event.data.role === "org:admin" ? "admin" : "member",
+          });
+          break;
+
+        case "organizationMembership.deleted":
+          await ctx.runMutation(internal.users.removeOrgIdFromUser, {
+            tokenIdentifier: tokenIdentifierFor(event.data.public_user_data.user_id),
+            orgID: event.data.organization.id,
           });
           break;
       }
-
-      return new Response(null, {
-        status: 200,
-      });
     } catch (err) {
-      return new Response("Webhook Error", {
-        status: 400,
-      });
+      // A 500 tells Clerk to retry later, e.g. if a membership arrives before its user.
+      console.error(`Failed to handle Clerk webhook "${event.type}"`, err);
+      return new Response("Webhook handling failed", { status: 500 });
     }
+
+    return new Response(null, { status: 200 });
   }),
 });
 
 export default http;
-
-
-
-

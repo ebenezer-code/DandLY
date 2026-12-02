@@ -16,10 +16,11 @@ export async function getUser(ctx: QueryCtx | MutationCtx, tokenIdentifier: stri
 }
 
 
-export const createUser = internalMutation({
+// Creates the user, or updates their name and avatar if they already exist
+// (for example, created earlier by storeUser, or a later user.updated webhook).
+export const upsertUser = internalMutation({
     args: { tokenIdentifier: v.string(), name: v.optional(v.string()), image: v.optional(v.string()) },
     async handler(ctx, args) {
-        // The client may have already created this user via storeUser.
         const existing = await findUser(ctx, args.tokenIdentifier);
         if (existing) {
             await ctx.db.patch(existing._id, { name: args.name, image: args.image });
@@ -66,6 +67,20 @@ export const storeUser = mutation({
             name: identity.name,
             image: identity.pictureUrl,
             orgIds: [],
+        });
+    },
+});
+
+
+// Removes the org from the user when they leave or are removed from it.
+// Does nothing if the user record doesn't exist, so the webhook isn't retried forever.
+export const removeOrgIdFromUser = internalMutation({
+    args: { tokenIdentifier: v.string(), orgID: v.string() },
+    async handler(ctx, args) {
+        const user = await findUser(ctx, args.tokenIdentifier);
+        if (!user) return;
+        await ctx.db.patch(user._id, {
+            orgIds: user.orgIds.filter((org) => org.orgID !== args.orgID),
         });
     },
 });
