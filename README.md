@@ -169,7 +169,7 @@ The main area lists the files as cards in a grid that adjusts from one to four c
 •	a menu with Download, Add to favorites, Move to trash, and (for CSV files) Encrypted column totals.
 
 Deleted files move to the **Trash**, where they can be restored or deleted forever. The application uses RBAC (role-based access control): only the person who uploaded a file or an organization admin can move it to the trash, restore it or delete it. Other members can view and download files. These rules are enforced by the server, not only hidden in the interface.
-![Dashboard showing an organization workspace](docs/screenshots/dashboard.png)
+![Unlocked dashboard with encrypted and older files, and storage used in the sidebar](docs/screenshots/dashboard-unlocked.png)
 
 #### Encryption setup and unlock
 The first time a workspace is used, an admin is asked to **set up encryption** by choosing a passphrase of at least 10 characters and confirming they understand it cannot be recovered. The browser then generates the workspace's AES and Paillier keys (see [Security Design](#security-design-end-to-end-encryption-and-the-phe-scheme)).
@@ -179,6 +179,7 @@ When the page is reloaded, the workspace is **locked**, and anyone with the pass
 The upload dialog encrypts the file in the browser and shows its progress ("Encrypting file…", "Encrypting CSV values with Paillier… 120/400", "Uploading encrypted file…") before anything is sent to the server.
 ![Banner asking the admin to set up encryption](docs/screenshots/encryption-banner.png)
 ![Set up end-to-end encryption dialog](docs/screenshots/encryption-setup.png)
+![Locked workspace banner](docs/screenshots/workspace-locked.png)
 
 #### Encrypted CSV analysis
 For CSV files, the **Encrypted column totals** dialog shows the sum and average of each numeric column. The server calculates the sums on Paillier-encrypted values without decrypting them, and the browser decrypts only the totals. The dialog also shows a stored ciphertext and the encrypted sum, to demonstrate what the server actually works with.
