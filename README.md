@@ -131,21 +131,86 @@ Encryption uses the Chinese Remainder Theorem with the private primes to speed u
 
 ## Implementation Results
 ### The User Interface
-The pages of the user interface are divided into the following:
+The user interface is built with Next.js, Tailwind CSS, shadcn/ui components and Lucide icons, using an indigo colour theme. It is divided into the following parts:
 •	Landing Page
-•	Register Page
-•	Dashboard
-#### Landing Page
-The landing page of the application is built using next Js, tailwind CSS, shadcn and lucide. Next Js is used to display the user interface and interactivity of the application. Because of the properties of next like server-side rendering, speed, parallel fetching and folder routing, this framework is employed. Tailwind is used for adding the styling, looks and feel of the application. Shadcn and lucide helps to also support tailwind with the looks of the application.
-![image](https://github.com/user-attachments/assets/7a8532ab-72e1-45fe-90c5-7c735149748b)
+•	Sign-in and Registration
+•	Dashboard (All files, Favorites and Trash)
+•	Encryption setup and unlock
+•	Encrypted CSV analysis
 
-#### Register page
-This page is built using clerk. Clerk automatically provides authentication and register modal.
-![image](https://github.com/user-attachments/assets/2af5b60a-3f73-4396-bbd1-77a2032e1579)
+#### Landing Page
+The landing page (`/`) introduces DandLY as end-to-end encrypted file storage. It contains:
+•	**Hero section** with the headline "Your team's files, encrypted before they leave your device", sign-up buttons and an illustrated preview of the dashboard.
+•	**Features** covering end-to-end encryption, computing on encrypted data, teams, role-based access, favorites, and trash and restore.
+•	**Security section** explaining the workspace passphrase, AES-256-GCM file encryption and the Paillier scheme, with an illustration of what the server sees: encrypted CSV values, their encrypted sum, and the total that only the user's browser can decrypt.
+•	**How it works** in three steps: create an account, set a workspace passphrase, and upload.
+•	**Call to action and footer.**
+
+The header stays at the top while scrolling and links to each section. Signed-in users see an "Open dashboard" button instead of the sign-in buttons.
+<!-- Screenshot: landing page -->
+
+#### Sign-in and Registration
+Sign-in and registration are provided by Clerk as pop-up dialogs, opened from the header or the landing page buttons. After signing in, users are taken straight to their files. The dashboard pages are protected: visitors who are not signed in are redirected to the landing page.
+<!-- Screenshot: sign-in dialog -->
 
 #### Dashboard
-The dashboard was built using Next Js and clerk. It has so many features like file upload, file restore, and display favorite files. In the dashboard, users can switch between personal accounts and organizations. The application utilizes RBAC (Role based access control) that helps only authorized users perform CRUD (Create Read Update and Delete) processes. Files are end-to-end encrypted: an admin sets a workspace passphrase, and members unlock the workspace with it before viewing or uploading files (see [Security Design](#security-design-end-to-end-encryption-and-the-phe-scheme)).
-![image](https://github.com/user-attachments/assets/636db32f-e20c-4722-8ed1-3c4afe38c096)
+The dashboard (`/dashboard/files`) is where users manage their files. On the left, a sidebar shows:
+•	the current **workspace**: the user's personal space, or an organization selected with the switcher in the header,
+•	links to **All files**, **Favorites** and **Trash**,
+•	the workspace's **encryption status**, a **Lock** button, and the **storage used**, which the server totals using Paillier encryption and only the browser can decrypt.
 
+The main area lists the files as cards in a grid that adjusts from one to four columns depending on screen size, with a search box that filters by name. Each file card shows:
+•	a preview: a decrypted thumbnail for images, or a coloured icon for PDF, CSV and Word files,
+•	the file name, type and upload date,
+•	an "End-to-end encrypted" badge, or "Not encrypted" for files uploaded before encryption was introduced,
+•	the uploader's name and profile picture,
+•	a menu with Download, Add to favorites, Move to trash, and (for CSV files) Encrypted column totals.
 
+Deleted files move to the **Trash**, where they can be restored or deleted forever. The application uses RBAC (role-based access control): only the person who uploaded a file or an organization admin can move it to the trash, restore it or delete it. Other members can view and download files. These rules are enforced by the server, not only hidden in the interface.
+<!-- Screenshot: dashboard -->
 
+#### Encryption setup and unlock
+The first time a workspace is used, an admin is asked to **set up encryption** by choosing a passphrase of at least 10 characters and confirming they understand it cannot be recovered. The browser then generates the workspace's AES and Paillier keys (see [Security Design](#security-design-end-to-end-encryption-and-the-phe-scheme)).
+
+When the page is reloaded, the workspace is **locked**, and anyone with the passphrase can unlock it from the banner at the top of the file list. A wrong passphrase is rejected. Uploading is disabled until the workspace is unlocked.
+
+The upload dialog encrypts the file in the browser and shows its progress ("Encrypting file…", "Encrypting CSV values with Paillier… 120/400", "Uploading encrypted file…") before anything is sent to the server.
+<!-- Screenshot: encryption setup dialog and locked workspace banner -->
+
+#### Encrypted CSV analysis
+For CSV files, the **Encrypted column totals** dialog shows the sum and average of each numeric column. The server calculates the sums on Paillier-encrypted values without decrypting them, and the browser decrypts only the totals. The dialog also shows a stored ciphertext and the encrypted sum, to demonstrate what the server actually works with.
+<!-- Screenshot: encrypted column totals dialog -->
+
+## Running the Project
+### Prerequisites
+•	Node.js 20 or later and npm
+•	A [Convex](https://convex.dev) account
+•	A [Clerk](https://clerk.com) application with Organizations enabled, and a JWT template named `convex`
+
+### Setup
+1. Install the dependencies:
+   ```bash
+   cd my-app
+   npm ci
+   ```
+2. Start the Convex backend. The first run asks you to log in and choose a project, and writes `CONVEX_DEPLOYMENT` and `NEXT_PUBLIC_CONVEX_URL` to `my-app/.env.local`:
+   ```bash
+   npx convex dev
+   ```
+3. Add the Clerk keys to `my-app/.env.local`:
+   ```
+   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
+   CLERK_SECRET_KEY=sk_...
+   ```
+4. In the Convex dashboard, under **Settings → Environment Variables**, add:
+   •	`CLERK_HOSTNAME`: your Clerk Frontend API hostname, for example `your-app.clerk.accounts.dev`
+   •	`CLERK_WEBHOOK_SECRET`: the signing secret of the Clerk webhook below
+5. In Clerk, under **Webhooks**, add an endpoint at `https://<your-deployment>.convex.site/clerk` with these events: `user.created`, `user.updated`, `organizationMembership.created`, `organizationMembership.updated` and `organizationMembership.deleted`.
+6. In a second terminal, start the website and open http://localhost:3000:
+   ```bash
+   cd my-app
+   npm run dev
+   ```
+
+### Deployment
+The app is deployed on Vercel with the root directory set to `my-app`. The Vercel project needs `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as environment variables. Every push to `main` deploys automatically.
