@@ -27,7 +27,7 @@ export default function ConvexClientProvider({
   children: ReactNode;
 }) {
   return (
-      <ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}>
+      <ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/">
           <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
             <StoreUser />
             {children}

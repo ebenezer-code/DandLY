@@ -5,7 +5,7 @@ if (!clerkHostname) {
   throw new Error("Missing CLERK_HOSTNAME environment variable in Convex");
 }
 
-export default {
+const authConfig = {
   providers: [
     {
       domain: `https://${clerkHostname}`,
@@ -13,3 +13,5 @@ export default {
     },
   ],
 };
+
+export default authConfig;

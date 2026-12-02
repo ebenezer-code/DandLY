@@ -1,5 +1,9 @@
 import Link from "next/link";
-import { SignInButton, SignUpButton, SignedIn, SignedOut } from "@clerk/nextjs";
+import {
+  Show,
+  SignInButton,
+  SignUpButton,
+} from "@clerk/nextjs";
 import {
   ArrowRight,
   Calculator,
@@ -84,22 +88,22 @@ const steps = [
 function PrimaryCta({ size = "lg" }: { size?: "lg" | "default" }) {
   return (
     <>
-      <SignedIn>
+      <Show when="signed-in">
         <Button size={size} asChild className="gap-2 shadow-lg shadow-indigo-500/25">
           <Link href="/dashboard/files">
             Open your files
             <ArrowRight className="w-4 h-4" />
           </Link>
         </Button>
-      </SignedIn>
-      <SignedOut>
+      </Show>
+      <Show when="signed-out">
         <SignUpButton mode="modal" forceRedirectUrl="/dashboard/files">
           <Button size={size} className="gap-2 shadow-lg shadow-indigo-500/25">
             Get started for free
             <ArrowRight className="w-4 h-4" />
           </Button>
         </SignUpButton>
-      </SignedOut>
+      </Show>
     </>
   );
 }
@@ -317,22 +321,22 @@ export default function Home() {
             Create your free account, set a passphrase, and upload your first encrypted file in under a minute.
           </p>
           <div className="relative mt-8 flex justify-center">
-            <SignedIn>
+            <Show when="signed-in">
               <Button size="lg" variant="secondary" asChild className="gap-2">
                 <Link href="/dashboard/files">
                   Open your files
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </Button>
-            </SignedIn>
-            <SignedOut>
+            </Show>
+            <Show when="signed-out">
               <SignUpButton mode="modal" forceRedirectUrl="/dashboard/files">
                 <Button size="lg" variant="secondary" className="gap-2">
                   Get started for free
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </SignUpButton>
-            </SignedOut>
+            </Show>
           </div>
         </div>
       </section>
@@ -348,14 +352,14 @@ export default function Home() {
             <a href="#features" className="hover:text-foreground transition-colors">Features</a>
             <a href="#security" className="hover:text-foreground transition-colors">Security</a>
             <a href="#how-it-works" className="hover:text-foreground transition-colors">How it works</a>
-            <SignedIn>
+            <Show when="signed-in">
               <Link href="/dashboard/files" className="hover:text-foreground transition-colors">Dashboard</Link>
-            </SignedIn>
-            <SignedOut>
+            </Show>
+            <Show when="signed-out">
               <SignInButton mode="modal" forceRedirectUrl="/dashboard/files">
                 <button className="hover:text-foreground transition-colors">Sign in</button>
               </SignInButton>
-            </SignedOut>
+            </Show>
           </nav>
           <p className="text-sm text-muted-foreground">
             © {new Date().getFullYear()} DandLY · Created by EbenCode
