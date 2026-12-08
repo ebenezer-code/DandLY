@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { Header } from "./header";
 import ConvexClientProvider from "./ConvexClientProvider";
 import { Toaster } from "@/components/ui/toaster";
+
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -17,16 +19,16 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    
-      <html lang="en">
-        <body className= {inter.className}>
+    <html lang="en">
+      <body className={inter.className}>
         <ConvexClientProvider>
-          <Toaster/>
+          <Toaster />
           <Header />
-              {children}
+          {children}
         </ConvexClientProvider>
-        </body>
-      </html>
-   
+        {/* Cookieless page-view analytics. Only page paths are sent, never file names or contents. */}
+        <Analytics />
+      </body>
+    </html>
   )
 }
