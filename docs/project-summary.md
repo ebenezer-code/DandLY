@@ -19,7 +19,7 @@ Most cloud storage providers hold the keys to the files they store, so a breach 
 ## 3. System and threat model
 
 - **Keys.** An admin sets a workspace passphrase. PBKDF2-SHA256 (600,000 iterations, random salt) turns it into an AES-256 key. The browser also generates a 2048-bit Paillier key pair. The Paillier private key is encrypted with AES-256-GCM under the passphrase-derived key before it is stored on the server.
-- **Upload.** The file is encrypted with AES-256-GCM. Its size and up to 500 numeric CSV cells are encrypted with Paillier. Only ciphertext is sent.
+- **Upload.** The file is encrypted with AES-256-GCM. Its size and up to 500 numeric CSV cells are encrypted with Paillier. The contents and these numbers are sent only as ciphertext; metadata such as the file name and CSV headings is not encrypted (Table 1).
 - **Computation.** The server multiplies ciphertexts to produce encrypted storage totals and column sums. The browser decrypts only the totals.
 - **Stack.** Next.js on Vercel; Convex for the database, storage and server functions; Clerk for sign-in.
 
