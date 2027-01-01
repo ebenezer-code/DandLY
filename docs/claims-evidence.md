@@ -19,7 +19,7 @@ All 62 tests run with `npm test`, and GitHub Actions runs them on every push. Tw
 | PBKDF2-SHA256 with 600,000 iterations and a random salt | W06 (checks 600,000), W09, S05 |
 | The server stores the salt, the public key, and an AES-encrypted private key and key check, and nothing that reveals the passphrase or private key | W06 |
 | The passphrase and the AES key never leave the browser | S04, W03 |
-| Unlocked keys are held in memory only; the app never writes to browser storage | K01 (scans all app, component, library and backend code) |
+| Unlocked keys are held in memory only; the app never writes to browser storage | K01. This is a **static check**: it scans the source code of the app, components, library and backend for browser-storage APIs (local storage, session storage, IndexedDB, cookies, Cache API). It does not run the app, so it would miss storage reached through a third-party library or code built at runtime |
 | AES-256-GCM with a fresh random 96-bit IV; tampering makes decryption fail | W02 (also checks 12 bytes), W04, W03 (checks AES-GCM, 256 bits) |
 | Paillier with 2048-bit keys built from two primes | P05 |
 | Primes are checked with Miller–Rabin | P03, P04 |
@@ -32,7 +32,7 @@ All 62 tests run with `npm test`, and GitHub Actions runs them on every push. Tw
 | Only the first 500 numeric cells of a CSV are Paillier-encrypted; the whole file is always AES-encrypted | C07, S15; U01 (decrypts the whole file) |
 | The sample CSV's totals are Price 64.84, Quantity 42, Revenue 243.57 | C06; U03 (the same totals after real encryption and homomorphic addition) |
 | Performance figures | [benchmark-results.md](benchmark-results.md), produced by `npm run benchmark` (timed runs, results checked for correctness) |
-| The length of a Paillier ciphertext does not reveal the value | [benchmark-results.md](benchmark-results.md), section "Storage overhead and what ciphertext length reveals" (measured, not a unit test) |
+| Paillier ciphertext lengths are consistent with being independent of the value | [benchmark-results.md](benchmark-results.md), section "Storage overhead and ciphertext length": measured share of shorter ciphertexts compared with the expected share 16^L / n² for the same key. This is a measurement from 10,000 samples under one key, not a unit test or a proof. The guarantee itself is Paillier's semantic security under the decisional composite residuosity assumption (Paillier, 1999) |
 
 ## Access control
 
@@ -54,7 +54,7 @@ The current design agrees with half of that and departs from the other half:
 | | 2024 recommendation | Current design | Reason | Evidence |
 |---|---|---|---|---|
 | File contents | Symmetric encryption | AES-256-GCM in the browser | Agrees. Paillier encrypts one number at a time and costs milliseconds per number, so it cannot encrypt whole files | U01; benchmark: AES and Paillier tables |
-| Protecting keys | Homomorphic encryption | AES key wrapping, with the AES key derived from the passphrase by PBKDF2 | Departs. Nobody needs to compute on a key, so a homomorphic scheme adds cost and no benefit. Standard key wrapping is simpler and well understood | W06, W07 |
+| Protecting keys | Homomorphic encryption | The Paillier private key and a key-check value are encrypted with AES-256-GCM, using the AES key derived from the passphrase by PBKDF2 | Departs. Nobody needs to compute on a key, so a homomorphic scheme would add cost and no benefit | W06, W07 |
 | Numbers stored at rest | Not recommended | Paillier, for file sizes and up to 500 CSV cells per file | Departs. This is data at rest, but it is the data the server must compute on (storage totals, column sums). Homomorphic encryption is kept to that data, and the 500-cell limit caps its cost | U02, U03, S13, S14, S15; benchmark: scaling table |
 
 So the change is narrower than it first looks. Homomorphic encryption is not used to store files; it is used only for the numbers a server must add up without seeing them.
@@ -80,7 +80,7 @@ This audit found claims in the earlier README that nothing proved, or that were 
 | Hardware (Core i3, 8 GB RAM) and OS list (Windows 10, Fedora 9.0, CentOS 7…) | Never tested on these | The environments the app was actually built, tested and benchmarked on |
 | "Distributed… enhances the ability to handle higher loads and improve performance"; "very secure access control system" | No load test exists | What the system does: Clerk for sign-in, role checks in every Convex function, hosted on Vercel and Convex |
 | "Every file" is encrypted; the server "only ever" stores ciphertext | Older files are not encrypted (listed under Limitations) | "Every new file"; "stores only ciphertext" |
-| Keys are forgotten "when the user signs out, or clicks Lock" | No test covers sign-out or Lock | Keys are held in memory only and never written to browser storage, so they are gone on reload (K01) |
+| Keys are forgotten "when the user signs out, or clicks Lock" | No test covers sign-out or Lock | Keys are held in memory only, and the source code contains no browser-storage calls, so they are gone on reload (K01, a static check) |
 | "Image previews and downloads are decrypted in the browser" | No browser test | "The server has no key, so previews and downloads can only be decrypted in the browser" (follows from W03, W06, S04) |
 | Visitors who are not signed in "are redirected to the landing page" | No automated test of the redirect | The server returns data only to members of the workspace (S07, S08, S16) |
 | Performance: keys "about 1 second", encrypt "about 35 ms", decrypt "about 60 ms" | Not measured by a repeatable script | The averages from `npm run benchmark` |

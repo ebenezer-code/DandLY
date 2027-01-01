@@ -31,7 +31,7 @@ const ROOT = resolve(__dirname, "../..");
 const SAMPLE_CSV_PATH = resolve(ROOT, "docs/sample-data/sales.csv");
 
 type Stats = { avg: number; min: number; max: number };
-type Result = { group: string; name: string; runs: number; stats: Stats; note: string };
+type Result = { group: string; name: string; runs: number; stats: Stats; note: string; indicative: boolean };
 const results: Result[] = [];
 
 function stats(times: number[]): Stats {
@@ -65,7 +65,8 @@ async function measure(
     times.push(performance.now() - start);
   }
   const s = stats(times);
-  results.push({ group, name, runs, stats: s, note });
+  // Fewer than RUNS timed runs, or no warm-up: report as indicative, not as a proper average.
+  results.push({ group, name, runs, stats: s, note, indicative: runs < RUNS || !warmup });
   console.log(`${name.padEnd(60)} avg ${exact(s.avg).padStart(12)} ms  (runs: ${runs})`);
   return s;
 }
@@ -244,6 +245,24 @@ async function main() {
   const shortValues = values10k.filter((_, i) => allLengths[i] < maxHex);
   const fullValues = values10k.filter((_, i) => allLengths[i] === maxHex);
 
+  // Expected length distribution if ciphertexts are spread evenly over 0 … n² − 1:
+  // a ciphertext has at most L hex digits exactly when it is below 16^L, so P(length ≤ L) = 16^L / n².
+  const nSquared = fromHex(publicKey.n) ** 2n;
+  const SCALE = 10n ** 12n;
+  const pAtMost = (len: number) => {
+    const bound = 16n ** BigInt(len);
+    return bound >= nSquared ? 1 : Number((bound * SCALE) / nSquared) / Number(SCALE);
+  };
+  const lengthRows = [...new Set([...lengthCounts.keys(), maxHex - 1, maxHex - 2, maxHex - 3])]
+    .sort((a, b) => b - a)
+    .map((len) => {
+      const p = pAtMost(len) - pAtMost(len - 1);
+      return { len, observed: lengthCounts.get(len) ?? 0, expected: p * allLengths.length, p };
+    });
+  const expectedShortShare = pAtMost(maxHex - 1) * 100;
+  const chiSquare = lengthRows.filter((r) => r.expected >= 5).reduce((sum, r) => sum + (r.observed - r.expected) ** 2 / r.expected, 0);
+  const chiDf = lengthRows.filter((r) => r.expected >= 5).length - 1;
+
   const probeValues = [0n, 1n, -1n, 42n, 1_000_000_000_000n, -999_999_999n];
   const probeOk = probeValues.every((v) =>
     Array.from({ length: 5 }, () => fastEncrypt(encodeSigned(publicKey, v)).length).every((l) => l >= maxHex - 3),
@@ -257,7 +276,11 @@ async function main() {
   const table = (group: string) =>
     results
       .filter((r) => r.group === group)
-      .map((r) => `| ${r.name} | ${r.runs} | ${exact(r.stats.avg)} | ${exact(r.stats.min)} | ${exact(r.stats.max)} | ${r.note} |`)
+      .map((r) =>
+        r.indicative
+          ? `| ${r.name} **(indicative)** | ${r.runs} | ${exact(r.stats.avg)}\* | ${r.runs > 1 ? exact(r.stats.min) : "–"} | ${r.runs > 1 ? exact(r.stats.max) : "–"} | ${r.note} |`
+          : `| ${r.name} | ${r.runs} | ${exact(r.stats.avg)} | ${exact(r.stats.min)} | ${exact(r.stats.max)} | ${r.note} |`,
+      )
       .join("\n");
   const header = "| Test | Runs | Average (ms) | Fastest (ms) | Slowest (ms) | Notes |\n|---|---|---|---|---|---|";
   const lengthList = [...lengthCounts.entries()]
@@ -307,7 +330,9 @@ The sample file is ${sampleFile.size} bytes with ${sampleCells} numeric cells. I
 ${header}
 ${table("scaling")}
 
-## Storage overhead and what ciphertext length reveals
+\* **Indicative only.** The 2,000-cell figure is the mean of 3 runs with no warm-up run, and the 10,000-cell figure is a single run, because each run takes minutes. Treat them as evidence of how the cost scales, not as averages comparable with the 10-run rows. The per-cell cost they imply matches the 10-run, 20-number measurement above.
+
+## Storage overhead and ciphertext length
 
 | Item | Plaintext | Stored | Overhead |
 |---|---|---|---|
@@ -315,14 +340,22 @@ ${table("scaling")}
 | The sample CSV's ${sampleCells} numbers | ${sampleCells * 8} bytes | ${sampleColumnChars.toLocaleString("en")} characters of ciphertext | about ${Math.round(sampleColumnChars / (sampleCells * 8))}× |
 | A file's contents (AES-GCM) | ${sampleFile.size} bytes (the sample CSV) | ${sampleFile.size + aesOverhead} bytes, plus a 12-byte IV | ${aesOverhead} bytes (the GCM authentication tag), whatever the file size |
 
-**Ciphertext length versus value.** The ${allLengths.length.toLocaleString("en")} ciphertexts from the scaling test had these lengths: ${lengthList}. About ${shortShare.toFixed(1)}% are shorter than ${maxHex} characters. That is what chance predicts: a ciphertext is a random number below n², and hexadecimal drops leading zeros. The average plaintext behind the shorter ciphertexts was ${Math.round(meanOf(shortValues)).toLocaleString("en")}, and behind the full-length ones ${Math.round(meanOf(fullValues)).toLocaleString("en")} (values range from −50,000 to 149,999). Encrypting 0, 1, −1, 42, 10¹² and −999,999,999 five times each ${probeOk ? "gave lengths within 3 characters of the maximum every time" : "gave at least one length more than 3 characters below the maximum"}. **The length of a Paillier ciphertext does not reveal its value.** By contrast, the length of an AES ciphertext reveals the file's size to within 16 bytes, and the number of Paillier ciphertexts reveals how many numeric cells a CSV has.
+**Ciphertext length versus value.** Hexadecimal drops leading zeros, so a ciphertext has fewer than ${maxHex} digits whenever it is below 16^${maxHex - 1}. If ciphertexts are spread evenly over 0 to n² − 1, the chance of that is 16^${maxHex - 1} / n². For this run's key that is **${expectedShortShare.toFixed(2)}%**. The measured share was **${shortShare.toFixed(2)}%**. The ${allLengths.length.toLocaleString("en")} ciphertexts from the scaling test, all under the same key, break down as follows:
+
+| Length (hex characters) | Observed | Expected (16^L / n²) |
+|---|---|---|
+${lengthRows.map((r) => `| ${r.len} | ${r.observed.toLocaleString("en")} | ${r.expected.toFixed(1)} |`).join("\n")}
+
+A chi-square comparison of the rows with at least 5 expected ciphertexts gives χ² = ${chiSquare.toFixed(2)} with ${chiDf} degree${chiDf === 1 ? "" : "s"} of freedom (the 5% critical value is ${chiDf === 1 ? "3.84" : chiDf === 2 ? "5.99" : "7.81"}). The average plaintext behind the shorter ciphertexts was ${Math.round(meanOf(shortValues)).toLocaleString("en")}, and behind the full-length ones ${Math.round(meanOf(fullValues)).toLocaleString("en")} (values range from −50,000 to 149,999). Encrypting 0, 1, −1, 42, 10¹² and −999,999,999 five times each ${probeOk ? "gave lengths within 3 characters of the maximum every time" : "gave at least one length more than 3 characters below the maximum"}.
+
+**What this shows, and what it does not.** Paillier encryption is randomised, so a ciphertext's length should not depend on the value encrypted. These 10,000 samples from one key are consistent with that. They are not a proof. The actual guarantee is Paillier's semantic security, which holds if the decisional composite residuosity (DCR) assumption holds (Paillier, *Eurocrypt* 1999). By contrast, the length of an AES ciphertext reveals a file's size to within 16 bytes, and the number of Paillier ciphertexts reveals how many numeric cells a CSV has.
 
 ## What this means
 
 - **AES encryption is effectively free.** On this machine, encrypting a 10 MB file took ${sig2(aesEncrypt["10 MB"].avg)}.
 - **Paillier encryption is the bottleneck, and it runs on the user's device.** It costs ${sig2(perCell)} per number with the CRT method, against ${sig2(slow.avg / BATCH)} with the public key alone. A plaintext sum of 500 values takes ${sig2(plainBig.avg)}. Doing the same sum through encryption (encrypt, add, decrypt) takes about ${ratio2((perCell * 500 + add500.avg + dec.avg) / plainBig.avg)} times as long.
 - **A typical upload is quick; the 500-cell limit is the worst case.** The ${sampleCells}-cell sample CSV encrypts in ${sig2(sampleUpload.avg)}. A CSV at the 500-cell limit spends about ${sig2(perCell * 500)} Paillier-encrypting its cells, before the upload starts.
-- **Costs grow linearly with the number of cells.** Encrypting 2,000 cells took ${sig2(enc2k.avg)}, and 10,000 cells took ${sig2(enc10k.avg)} (${sig2(enc10k.avg / 10_000)} per cell). On the server, adding 2,000 ciphertexts took ${sig2(add2k.avg)} and 10,000 took ${sig2(add10k.avg)}.
+- **Costs grow linearly with the number of cells.** Encrypting 2,000 cells took ${sig2(enc2k.avg)}, and 10,000 cells took ${sig2(enc10k.avg)} (${sig2(enc10k.avg / 10_000)} per cell; indicative, from 3 runs and 1 run). On the server, adding 2,000 ciphertexts took ${sig2(add2k.avg)} and 10,000 took ${sig2(add10k.avg)}.
 - **The server's work is cheap only because the client does the expensive part.** The server adds 100 ciphertexts in ${sig2(add100.avg)}, about ${ratio2((perCell * 100) / add100.avg)} times faster than the client encrypts those 100 numbers. The scheme moves the cost onto the user's device; it does not remove it.
 - **Reading a total costs one decryption** (${sig2(dec.avg)}), however many values were summed.
 - **Key generation is slow and varies the most** (${sig2(keygen.min)} to ${sig2(keygen.max)}) because the prime search is random. It happens once per workspace.

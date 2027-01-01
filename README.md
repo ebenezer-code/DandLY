@@ -55,7 +55,7 @@ The server stores only:
 | File contents, AES-encrypted | No |
 | File sizes and CSV values, Paillier-encrypted | No |
 
-The passphrase and the AES key never leave the browser: the server refuses any request that tries to send a passphrase or an unencrypted private key, and the AES key is created as non-extractable, so even the page's own code cannot export it. When a user unlocks a workspace, the browser derives the AES key, decrypts the key-check value to confirm the passphrase is correct, and decrypts the Paillier private key. Unlocked keys are held **in memory only** and the app never writes to browser storage (local storage, session storage, IndexedDB or cookies), so the keys are gone when the page is reloaded.
+The passphrase and the AES key never leave the browser: the server refuses any request that tries to send a passphrase or an unencrypted private key, and the AES key is created as non-extractable, so even the page's own code cannot export it. When a user unlocks a workspace, the browser derives the AES key, decrypts the key-check value to confirm the passphrase is correct, and decrypts the Paillier private key. Unlocked keys are held **in memory only**. The app's source code contains no calls to browser storage (local storage, session storage, IndexedDB or cookies), so the keys are gone when the page is reloaded. A static check of the source code enforces this.
 
 ### File encryption (AES-256-GCM)
 Each file is encrypted with the workspace AES key and a fresh random 96-bit IV (nonce), using the browser's built-in Web Crypto API. GCM is an *authenticated* mode: if a single bit of the stored file is changed, decryption fails instead of returning corrupted data. The server has no key, so image previews and downloads can only be decrypted in the browser.
@@ -231,7 +231,7 @@ npm run typecheck   # TypeScript for the app and the Convex functions
 npm run lint
 npm run benchmark   # times AES and Paillier; writes docs/benchmark-results.md
 ```
-The tests cover the Paillier and AES code, passphrase handling, CSV parsing, the encryption done before upload, and a check that the app never uses browser storage (`lib/**/*.test.ts`), plus the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs the first three checks on every push and pull request. [docs/claims-evidence.md](docs/claims-evidence.md) lists each claim in this README and the test that proves it.
+The tests cover the Paillier and AES code, passphrase handling, CSV parsing, the encryption done before upload, and a static scan of the source code for browser-storage APIs (`lib/**/*.test.ts`), plus the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs the first three checks on every push and pull request. [docs/claims-evidence.md](docs/claims-evidence.md) lists each claim in this README and the test that proves it.
 
 ### Deployment
 The app is deployed on Vercel with the root directory set to `my-app`. The Vercel project needs `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as environment variables. Every push to `main` deploys automatically.
