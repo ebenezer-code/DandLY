@@ -26,7 +26,7 @@ const features = [
   {
     icon: Lock,
     title: "End-to-end encrypted",
-    text: "Files are encrypted with AES-256 in your browser before upload. The server only ever stores scrambled data.",
+    text: "Files are encrypted with AES-256 in your browser before upload. The server stores only encrypted file contents.",
     color: "bg-indigo-50 text-indigo-600",
   },
   {
@@ -75,7 +75,7 @@ const securitySteps = [
   {
     icon: Calculator,
     title: "Maths without decrypting",
-    text: "Numbers in your CSVs are encrypted with the Paillier scheme, so the server can add them up while they stay encrypted. Only you can read the result.",
+    text: "Numbers in your CSVs are encrypted with the Paillier scheme, so the server can add them up while they stay encrypted. Only people with the workspace passphrase can read the result.",
   },
 ];
 
@@ -180,7 +180,7 @@ export default function Home() {
             </span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            DandLY encrypts every file in your browser, so the server stores data it can&apos;t read.
+            DandLY encrypts your files in your browser, so the server stores contents it can&apos;t read.
             With homomorphic encryption, it can still add up the numbers in your spreadsheets,
             without ever seeing them.
           </p>

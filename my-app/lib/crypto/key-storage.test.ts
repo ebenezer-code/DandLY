@@ -16,7 +16,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("key storage", () => {
-  it("never writes anything to browser storage, so unlocked keys live in memory only", () => {
+  it("finds no browser-storage calls in the source code (static check), so unlocked keys live in memory only", () => {
     const files = SOURCE_DIRS.flatMap((dir) => sourceFiles(join(ROOT, dir)));
     expect(files.length).toBeGreaterThan(20);
 

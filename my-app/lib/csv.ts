@@ -4,7 +4,7 @@
  * Paillier works on integers; using strings avoids floating-point rounding errors.
  */
 
-/** Caps how many numeric cells get Paillier-encrypted per CSV (each takes ~35 ms). */
+/** Caps how many numeric cells get Paillier-encrypted per CSV (each takes about 30 ms; see docs/benchmark-results.md). */
 export const MAX_ENCRYPTED_CELLS = 500;
 const MAX_DECIMALS = 6;
 

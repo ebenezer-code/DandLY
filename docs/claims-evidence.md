@@ -114,7 +114,7 @@ This audit found claims in the earlier README that nothing proved, or that were 
 | U02 | `my-app/lib/crypto/upload.test.ts` | encrypting a file for upload | `Paillier-encrypts the file size` |
 | U03 | `my-app/lib/crypto/upload.test.ts` | encrypting a file for upload | `Paillier-encrypts every CSV number, and the homomorphic sums give the README's totals` |
 | U04 | `my-app/lib/crypto/upload.test.ts` | encrypting a file for upload | `does not create encrypted columns for files that are not CSVs` |
-| K01 | `my-app/lib/crypto/key-storage.test.ts` | key storage | `never writes anything to browser storage, so unlocked keys live in memory only` |
+| K01 | `my-app/lib/crypto/key-storage.test.ts` | key storage | `finds no browser-storage calls in the source code (static check), so unlocked keys live in memory only` |
 | C01 | `my-app/lib/csv.test.ts` | parseCsv | `handles quoted fields, escaped quotes, commas and CRLF` |
 | C02 | `my-app/lib/csv.test.ts` | parseCsv | `skips blank lines` |
 | C03 | `my-app/lib/csv.test.ts` | fixed-point conversion | `converts %s with %i decimals` |
