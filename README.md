@@ -28,6 +28,8 @@ The design assumes the server and database can be read by an attacker (for examp
 - the numeric values inside uploaded CSV files,
 - the workspace passphrase or any decryption key.
 
+The server is assumed to be *honest but curious*: it may read everything it stores and everything sent to it, but it runs the code as written and returns correct results. A server that deliberately returned a wrong encrypted total would not be detected (see Limitations).
+
 Authentication (Clerk) and role-based access control (Convex) still decide *who may* upload, view and delete files. Encryption adds protection for the data *itself*, even if those controls are bypassed.
 
 ### Keys and the workspace passphrase
@@ -91,24 +93,30 @@ sequenceDiagram
 ```
 
 ### Performance
-Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark` in Node.js 24 on a 2-core Intel Xeon (GitHub Codespace). Full results, including the fastest and slowest runs, are in [docs/benchmark-results.md](docs/benchmark-results.md). Times in a browser depend on the user's device.
+Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark`. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon) running Node.js 24, not a laptop or phone. Each operation runs on one CPU core, so a phone or older laptop will be slower, especially for Paillier. Full results, including fastest and slowest runs, a plaintext baseline, scaling to 10,000 cells and storage overhead, are in [docs/benchmark-results.md](docs/benchmark-results.md).
 
 | Operation | Average time |
 |---|---|
-| Generating a Paillier key pair (once per workspace) | 400 ms (varied from 209 to 708 ms) |
-| Unlocking a workspace (PBKDF2, 600,000 iterations) | 119 ms |
-| AES-encrypting a 1 MB file | 0.8 ms |
-| AES-encrypting a 10 MB file | 11 ms |
-| Paillier-encrypting one number (fast CRT method) | 29 ms |
+| Unlocking a workspace (PBKDF2, 600,000 iterations) | 120 ms |
+| Generating a Paillier key pair (once per workspace) | 500 ms (varied from 290 to 840 ms) |
+| AES-encrypting a 1 MB file | 0.94 ms |
+| AES-encrypting a 10 MB file | 9.9 ms |
+| Paillier-encrypting one number (CRT method) | 29 ms |
 | Paillier-encrypting one number (public key only) | 50 ms |
-| Server adding 500 encrypted numbers | 15 ms |
-| Decrypting one total | 51 ms |
-| Encrypt 100 numbers, add them, decrypt the total | 3.0 s |
+| Encrypting the sample CSV for upload (157 bytes, 18 numeric cells) | 560 ms |
+| Paillier-encrypting 500 cells, the per-file limit (estimated from the per-number cost) | 15 s |
+| Server adding 500 encrypted numbers | 10 ms |
+| Decrypting one total | 47 ms |
+| Plaintext sum of the same 500 numbers, for comparison | 0.034 ms |
+
+The server's additions are cheap only because the expensive step, Paillier encryption, happens on the user's device. Each encrypted number takes 512 bytes, against 8 bytes for the plain number.
 
 Encryption uses the Chinese Remainder Theorem with the private primes to speed up the expensive $r^n \bmod n^2$ step. Even so, to keep uploads quick, only the **first 500 numeric cells** of a CSV are Paillier-encrypted for analysis. The whole file is always AES-encrypted.
 
 ### Limitations
-- **Metadata is not encrypted.** File names (needed for search), file types, upload dates and uploader names are visible to the server.
+- **Metadata is not encrypted.** File names (needed for search), file types, upload dates and uploader names are visible to the server. For CSV files, so are the column headings, the number of decimal places in each column, and how many numeric cells were encrypted.
+- **Encrypted totals are not verified.** The browser trusts the server to multiply the right ciphertexts. A dishonest server could return a wrong total, and the browser cannot detect it.
+- **Paillier is not post-quantum.** Its security rests on factoring the 2048-bit modulus, which a large quantum computer could do. AES-256 is not affected in the same way.
 - **File sizes are only partly hidden.** The database never sees a file's size in plaintext, but the storage service can estimate it from the size of the encrypted file. The Paillier-encrypted sizes demonstrate homomorphic addition; the CSV values are the data that stays fully hidden.
 - **A lost passphrase cannot be recovered.** No one, including the developers, can decrypt the files without it. There is currently no way to change the passphrase or rotate keys.
 - **The passphrase is shared outside the app.** Team members must receive it directly from an admin.
@@ -218,7 +226,7 @@ To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-dat
 ### Running the tests
 ```bash
 cd my-app
-npm test            # 60 tests: encryption library, upload encryption and Convex backend rules
+npm test            # 62 tests: encryption library, upload encryption, Convex backend rules and docs/claims-evidence.md
 npm run typecheck   # TypeScript for the app and the Convex functions
 npm run lint
 npm run benchmark   # times AES and Paillier; writes docs/benchmark-results.md

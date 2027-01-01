@@ -1,15 +1,15 @@
 /**
  * Times DandLY's encryption operations and writes the results to docs/benchmark-results.md.
  *
- *   npm run benchmark
+ *   npm run benchmark      (takes about 10 minutes, mostly the 10,000-cell scaling test)
  *
- * Every test runs once as a warm-up (not counted), then RUNS times. The results file
- * records the average, fastest and slowest run. This runs in Node.js, which uses the
- * same V8 engine and Web Crypto API as Chrome; times in a browser will be similar but
- * depend on the user's device.
+ * Each test runs once as a warm-up (not counted), then a fixed number of times; the results
+ * file records the average, fastest and slowest run. The slow scaling tests run fewer times
+ * and say so. Every result is checked for correctness while it is measured.
  */
-import { writeFileSync } from "node:fs";
-import { cpus } from "node:os";
+import { execSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { cpus, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { decryptBytes, deriveKey, encryptBytes, PBKDF2_ITERATIONS, randomBytes } from "../lib/crypto/aes";
 import {
@@ -19,40 +19,55 @@ import {
   decrypt,
   encodeSigned,
   encrypt,
+  fromHex,
   generateKeyPair,
   PAILLIER_KEY_BITS,
 } from "../lib/crypto/paillier";
+import { encryptForUpload } from "../lib/crypto/upload";
+import type { UnlockedKeys } from "../lib/crypto/workspace-keys";
 
 const RUNS = 10;
+const ROOT = resolve(__dirname, "../..");
+const SAMPLE_CSV_PATH = resolve(ROOT, "docs/sample-data/sales.csv");
 
-type Result = { name: string; detail: string; times: number[] };
+type Stats = { avg: number; min: number; max: number };
+type Result = { group: string; name: string; runs: number; stats: Stats; note: string };
 const results: Result[] = [];
 
-/** Runs `fn` once to warm up, then RUNS times, recording each run's duration in ms. */
-async function measure(name: string, detail: string, fn: () => unknown | Promise<unknown>) {
-  await fn();
+function stats(times: number[]): Stats {
+  return { avg: times.reduce((a, b) => a + b, 0) / times.length, min: Math.min(...times), max: Math.max(...times) };
+}
+
+/** A ratio or count rounded to two significant figures, e.g. 435448 -> "440,000". */
+const ratio2 = (x: number) => Number(x.toPrecision(2)).toLocaleString("en");
+
+/** Exact value for tables: always milliseconds with three decimals. */
+const exact = (ms: number) => ms.toFixed(3);
+
+/** Prose value: two significant figures, in ms or s. */
+function sig2(ms: number): string {
+  const round = (x: number) => Number(x.toPrecision(2)).toLocaleString("en", { maximumFractionDigits: 6 });
+  return ms >= 1000 ? `${round(ms / 1000)} s` : `${round(ms)} ms`;
+}
+
+async function measure(
+  group: string,
+  name: string,
+  note: string,
+  fn: () => unknown | Promise<unknown>,
+  { runs = RUNS, warmup = true } = {},
+): Promise<Stats> {
+  if (warmup) await fn();
   const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
+  for (let i = 0; i < runs; i++) {
     const start = performance.now();
     await fn();
     times.push(performance.now() - start);
   }
-  results.push({ name, detail, times });
   const s = stats(times);
-  console.log(`${name.padEnd(48)} avg ${fmt(s.avg).padStart(10)}  (min ${fmt(s.min)}, max ${fmt(s.max)})`);
+  results.push({ group, name, runs, stats: s, note });
+  console.log(`${name.padEnd(60)} avg ${exact(s.avg).padStart(12)} ms  (runs: ${runs})`);
   return s;
-}
-
-function stats(times: number[]) {
-  return {
-    avg: times.reduce((a, b) => a + b, 0) / times.length,
-    min: Math.min(...times),
-    max: Math.max(...times),
-  };
-}
-
-function fmt(ms: number) {
-  return ms < 1 ? `${ms.toFixed(3)} ms` : ms < 100 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`;
 }
 
 function assert(condition: boolean, message: string) {
@@ -68,37 +83,54 @@ function randomData(size: number) {
   return data;
 }
 
+/** CSV-like values with 2 decimals, stored as whole numbers (cents), from -50,000 to 149,999. */
+const cellValues = (count: number) => Array.from({ length: count }, (_, i) => BigInt(((i * 7919) % 200_000) - 50_000));
+
+function gitCommit() {
+  try {
+    const hash = execSync("git rev-parse --short HEAD", { cwd: ROOT }).toString().trim();
+    const dirty = execSync("git status --porcelain -- my-app", { cwd: ROOT }).toString().trim() !== "";
+    return dirty ? `${hash}\` plus uncommitted changes in \`my-app` : hash;
+  } catch {
+    return "unknown";
+  }
+}
+
 async function main() {
-  console.log(`Running each test ${RUNS} times (after one warm-up run)...\n`);
+  const startedAt = new Date();
+  console.log(`Running each test ${RUNS} times after one warm-up run (scaling tests run fewer times)...\n`);
 
   // ---------- AES-256-GCM ----------
   const salt = randomBytes(16);
   const aesKey = await deriveKey("benchmark passphrase", salt);
 
   await measure(
+    "aes",
     "Derive AES key from passphrase (PBKDF2)",
-    `PBKDF2-SHA256, ${PBKDF2_ITERATIONS.toLocaleString("en")} iterations. Happens when unlocking a workspace.`,
+    `PBKDF2-SHA256, ${PBKDF2_ITERATIONS.toLocaleString("en")} iterations; done when unlocking a workspace`,
     () => deriveKey("benchmark passphrase", salt),
   );
 
-  const aesSpeeds: string[] = [];
+  const aesEncrypt: Record<string, Stats> = {};
   for (const [label, size] of [["100 KB", 100 * 1024], ["1 MB", 1024 * 1024], ["10 MB", 10 * 1024 * 1024]] as const) {
     const data = randomData(size);
     const check = await encryptBytes(aesKey, data);
     const roundTrip = new Uint8Array(await decryptBytes(aesKey, check.iv, check.ciphertext));
     assert(roundTrip.length === size && roundTrip[size - 1] === data[size - 1], `AES round trip (${label})`);
 
-    const enc = await measure(`AES-256-GCM encrypt a ${label} file`, `Fresh random IV each time.`, () => encryptBytes(aesKey, data));
-    await measure(`AES-256-GCM decrypt a ${label} file`, `Includes GCM authentication check.`, () =>
+    aesEncrypt[label] = await measure("aes", `AES-256-GCM encrypt a ${label} file`, "Fresh random 96-bit IV each time", () =>
+      encryptBytes(aesKey, data),
+    );
+    await measure("aes", `AES-256-GCM decrypt a ${label} file`, "Includes the GCM authentication check", () =>
       decryptBytes(aesKey, check.iv, check.ciphertext),
     );
-    aesSpeeds.push(`${label}: ${Math.round(size / 1024 / 1024 / (enc.avg / 1000))} MB/s`);
   }
 
   // ---------- Paillier ----------
-  await measure(
+  const keygen = await measure(
+    "paillier",
     `Generate a ${PAILLIER_KEY_BITS}-bit Paillier key pair`,
-    "Two random 1024-bit primes (Miller–Rabin). Happens once, when a workspace is set up.",
+    "Random prime search, so times vary; done once per workspace",
     () => generateKeyPair(),
   );
 
@@ -106,82 +138,198 @@ async function main() {
   const fastEncrypt = createFastEncryptor(publicKey, privateKey);
   const BATCH = 20;
 
-  const fast = await measure(
-    `Paillier encrypt ${BATCH} numbers (fast, CRT)`,
-    "Used during upload; the uploader holds the private key.",
-    () => {
-      for (let i = 0; i < BATCH; i++) fastEncrypt(BigInt(i * 1000 + 7));
-    },
-  );
-  const slow = await measure(
-    `Paillier encrypt ${BATCH} numbers (public key only)`,
-    "Standard encryption, for comparison.",
-    () => {
-      for (let i = 0; i < BATCH; i++) encrypt(publicKey, BigInt(i * 1000 + 7));
-    },
-  );
+  const fast = await measure("paillier", `Paillier encrypt ${BATCH} numbers (CRT method)`, "What DandLY uses during upload", () => {
+    for (let i = 0; i < BATCH; i++) fastEncrypt(BigInt(i * 1000 + 7));
+  });
+  const slow = await measure("paillier", `Paillier encrypt ${BATCH} numbers (public key only)`, "Textbook encryption, for comparison", () => {
+    for (let i = 0; i < BATCH; i++) encrypt(publicKey, BigInt(i * 1000 + 7));
+  });
+  const perCell = fast.avg / BATCH;
 
-  const values = Array.from({ length: 500 }, (_, i) => BigInt((i % 97) * 125 - 3000)); // includes negatives
-  const ciphertexts = values.map((v) => fastEncrypt(encodeSigned(publicKey, v)));
-  const expected = values.reduce((a, b) => a + b, 0n);
+  const values500 = cellValues(500);
+  const ciphertexts500 = values500.map((v) => fastEncrypt(encodeSigned(publicKey, v)));
+  const expected500 = values500.reduce((a, b) => a + b, 0n);
 
-  await measure("Homomorphic add of 100 ciphertexts", "What the server does: multiply ciphertexts mod n².", () =>
-    addEncrypted(publicKey, ciphertexts.slice(0, 100)),
+  const add100 = await measure("paillier", "Homomorphic add of 100 ciphertexts", "Server side: multiply ciphertexts mod n²", () =>
+    addEncrypted(publicKey, ciphertexts500.slice(0, 100)),
   );
-  const add500 = await measure("Homomorphic add of 500 ciphertexts", "The largest CSV DandLY analyses (500 cells).", () =>
-    addEncrypted(publicKey, ciphertexts),
+  const add500 = await measure("paillier", "Homomorphic add of 500 ciphertexts", "Server side; 500 cells is DandLY's per-file limit", () =>
+    addEncrypted(publicKey, ciphertexts500),
   );
 
-  const encryptedSum = addEncrypted(publicKey, ciphertexts);
-  assert(decodeSigned(publicKey, decrypt(publicKey, privateKey, encryptedSum)) === expected, "homomorphic sum of 500 values");
+  const encryptedSum = addEncrypted(publicKey, ciphertexts500);
+  assert(decodeSigned(publicKey, decrypt(publicKey, privateKey, encryptedSum)) === expected500, "homomorphic sum of 500 values");
 
-  const dec = await measure("Paillier decrypt one total", "Done in the browser to read a sum.", () =>
+  const dec = await measure("paillier", "Paillier decrypt one total", "Browser side, to read a sum", () =>
     decrypt(publicKey, privateKey, encryptedSum),
   );
 
-  const column = values.slice(0, 100);
+  const column = values500.slice(0, 100);
   const columnExpected = column.reduce((a, b) => a + b, 0n);
-  await measure(
-    "End to end: encrypt 100 numbers, add, decrypt",
-    "A 100-cell CSV column: browser encrypts, server adds, browser decrypts the total.",
-    () => {
-      const cts = column.map((v) => fastEncrypt(encodeSigned(publicKey, v)));
-      const total = decodeSigned(publicKey, decrypt(publicKey, privateKey, addEncrypted(publicKey, cts)));
-      assert(total === columnExpected, "end-to-end sum");
-    },
+  const e2e = await measure("paillier", "End to end: encrypt 100 numbers, add, decrypt", "Browser encrypts, server adds, browser decrypts", () => {
+    const cts = column.map((v) => fastEncrypt(encodeSigned(publicKey, v)));
+    assert(decodeSigned(publicKey, decrypt(publicKey, privateKey, addEncrypted(publicKey, cts))) === columnExpected, "end-to-end sum");
+  });
+
+  // ---------- Plaintext baseline ----------
+  const strings500 = values500.map((v) => (Number(v) / 100).toFixed(2));
+  const plainBig = await measure("baseline", "Plaintext sum of 500 numbers (BigInt)", "The same whole-number values, no encryption", () => {
+    let sum = 0n;
+    for (const v of values500) sum += v;
+    assert(sum === expected500, "plaintext BigInt sum");
+  });
+  await measure("baseline", "Plaintext sum of 500 numbers (parse text + add)", "Parsing the CSV strings and adding them as ordinary numbers", () => {
+    let sum = 0;
+    for (const s of strings500) sum += Number.parseFloat(s);
+    return sum;
+  });
+
+  // ---------- A typical upload: the sample CSV ----------
+  const sampleText = readFileSync(SAMPLE_CSV_PATH, "utf8");
+  const sampleFile = new File([sampleText], "sales.csv", { type: "text/csv" });
+  const keys: UnlockedKeys = { aesKey, paillierPublicKey: publicKey, paillierPrivateKey: privateKey };
+  const sampleResult = await encryptForUpload(sampleFile, "csv", keys);
+  const sampleCells = sampleResult.encryptedColumns!.reduce((n, c) => n + c.values.length, 0);
+  const sampleUpload = await measure(
+    "upload",
+    `Encrypt the sample CSV for upload (${sampleFile.size} bytes, ${sampleCells} cells)`,
+    "docs/sample-data/sales.csv: AES for the file, Paillier for its size and every numeric cell",
+    () => encryptForUpload(sampleFile, "csv", keys),
   );
 
-  // ---------- write results ----------
-  const rows = results.map((r) => {
-    const s = stats(r.times);
-    return `| ${r.name} | **${fmt(s.avg)}** | ${fmt(s.min)} | ${fmt(s.max)} | ${r.detail} |`;
-  });
+  // ---------- Scaling beyond the 500-cell limit ----------
+  console.log("\nScaling tests (slow)...");
+  const values10k = cellValues(10_000);
+  const enc2k = await measure(
+    "scaling",
+    "Paillier encrypt 2,000 cells (CRT method)",
+    "4× DandLY's limit; 3 runs, no warm-up, because each run takes about a minute",
+    () => {
+      for (const v of values10k.slice(0, 2_000)) fastEncrypt(encodeSigned(publicKey, v));
+    },
+    { runs: 3, warmup: false },
+  );
+
+  let ciphertexts10k: string[] = [];
+  const enc10k = await measure(
+    "scaling",
+    "Paillier encrypt 10,000 cells (CRT method)",
+    "20× DandLY's limit; a single run because it takes about 5 minutes",
+    () => {
+      ciphertexts10k = values10k.map((v) => fastEncrypt(encodeSigned(publicKey, v)));
+    },
+    { runs: 1, warmup: false },
+  );
+
+  const add2k = await measure("scaling", "Homomorphic add of 2,000 ciphertexts", "Server side", () =>
+    addEncrypted(publicKey, ciphertexts10k.slice(0, 2_000)),
+  );
+  const add10k = await measure("scaling", "Homomorphic add of 10,000 ciphertexts", "Server side", () =>
+    addEncrypted(publicKey, ciphertexts10k),
+  );
+  const expected10k = values10k.reduce((a, b) => a + b, 0n);
+  assert(
+    decodeSigned(publicKey, decrypt(publicKey, privateKey, addEncrypted(publicKey, ciphertexts10k))) === expected10k,
+    "homomorphic sum of 10,000 values",
+  );
+
+  // ---------- Sizes: storage overhead and what length reveals ----------
+  const nSquaredBytes = Math.ceil((fromHex(publicKey.n) ** 2n).toString(2).length / 8);
+  const allLengths = ciphertexts10k.map((c) => c.length);
+  const maxHex = Math.max(...allLengths);
+  const lengthCounts = new Map<number, number>();
+  for (const l of allLengths) lengthCounts.set(l, (lengthCounts.get(l) ?? 0) + 1);
+  const shortShare = (allLengths.filter((l) => l < maxHex).length / allLengths.length) * 100;
+  const meanOf = (xs: bigint[]) => xs.reduce((a, b) => a + Number(b), 0) / Math.max(xs.length, 1);
+  const shortValues = values10k.filter((_, i) => allLengths[i] < maxHex);
+  const fullValues = values10k.filter((_, i) => allLengths[i] === maxHex);
+
+  const probeValues = [0n, 1n, -1n, 42n, 1_000_000_000_000n, -999_999_999n];
+  const probeOk = probeValues.every((v) =>
+    Array.from({ length: 5 }, () => fastEncrypt(encodeSigned(publicKey, v)).length).every((l) => l >= maxHex - 3),
+  );
+
+  const aesOverhead = (await encryptBytes(aesKey, new TextEncoder().encode(sampleText))).ciphertext.length - sampleFile.size;
+  const sampleColumnChars = sampleResult.encryptedColumns!.reduce((n, c) => n + c.values.reduce((m, v) => m + v.length, 0), 0);
+
+  // ---------- Write the results ----------
+  const finishedAt = new Date();
+  const table = (group: string) =>
+    results
+      .filter((r) => r.group === group)
+      .map((r) => `| ${r.name} | ${r.runs} | ${exact(r.stats.avg)} | ${exact(r.stats.min)} | ${exact(r.stats.max)} | ${r.note} |`)
+      .join("\n");
+  const header = "| Test | Runs | Average (ms) | Fastest (ms) | Slowest (ms) | Notes |\n|---|---|---|---|---|---|";
+  const lengthList = [...lengthCounts.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([l, c]) => `${l} characters (${c.toLocaleString("en")})`)
+    .join(", ");
 
   const markdown = `# Benchmark results
 
-Measured by \`my-app/scripts/benchmark.ts\` (run it with \`npm run benchmark\` in \`my-app\`).
-Each test ran once as a warm-up, then **${RUNS} times**; the table shows the average, fastest and slowest run.
-Every result is checked for correctness while it is measured (round trips and sums must match), so the timings are of working operations.
+Produced by \`my-app/scripts/benchmark.ts\`. To reproduce, run \`npm run benchmark\` in \`my-app\`; the script rewrites this file with the date, commit and machine of that run.
 
-- **Date:** ${new Date().toISOString().slice(0, 10)}
-- **Machine:** ${cpus()[0].model}, ${cpus().length} cores (GitHub Codespace)
-- **Runtime:** Node.js ${process.version} (same V8 engine and Web Crypto API as Chrome; in-browser times depend on the user's device)
-- **Keys:** AES-256-GCM; Paillier ${PAILLIER_KEY_BITS}-bit
+## Setup
 
-| Test | Average | Fastest | Slowest | Notes |
-|---|---|---|---|---|
-${rows.join("\n")}
+- **Run on:** ${startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC (finished ${finishedAt.toISOString().slice(11, 16)} UTC), code at commit \`${gitCommit()}\`
+- **Machine:** a GitHub Codespace, which is a cloud virtual machine: ${cpus()[0].model}, ${cpus().length} cores, ${Math.round(totalmem() / 1024 ** 3)} GB RAM. It is **not** a laptop or a phone.
+- **Runtime:** Node.js ${process.version}. Node uses the same V8 JavaScript engine and Web Crypto API as Chrome, but these are not in-browser measurements.
+- **Keys:** AES-256-GCM; Paillier ${PAILLIER_KEY_BITS}-bit; PBKDF2-SHA256 with ${PBKDF2_ITERATIONS.toLocaleString("en")} iterations.
+- **Method:** one warm-up run (not counted), then ${RUNS} timed runs, unless the Runs column says otherwise. The result of every operation is checked while it is measured (round trips and sums must match).
+- **Precision:** the tables give exact averages in milliseconds. The prose rounds to two significant figures.
+
+**Threads.** Each operation runs on a single CPU core. Paillier is plain JavaScript \`BigInt\` code, and each PBKDF2 or AES call is one Web Crypto operation. In the app, Paillier runs on the page's main thread, so this machine's second core does not make it faster. A phone or an older laptop has slower cores and will be slower, most noticeably for Paillier and PBKDF2. That was not measured.
+
+## AES-256-GCM (file contents)
+
+${header}
+${table("aes")}
+
+## Paillier (numbers the server computes on)
+
+${header}
+${table("paillier")}
+
+## Plaintext baseline (no encryption)
+
+${header}
+${table("baseline")}
+
+## A typical upload
+
+${header}
+${table("upload")}
+
+The sample file is ${sampleFile.size} bytes with ${sampleCells} numeric cells. Its AES encryption is negligible. Nearly all of the ${sig2(sampleUpload.avg)} is the ${sampleCells + 1} Paillier encryptions (${sampleCells} cells plus the file size).
+
+## Scaling beyond the 500-cell limit
+
+${header}
+${table("scaling")}
+
+## Storage overhead and what ciphertext length reveals
+
+| Item | Plaintext | Stored | Overhead |
+|---|---|---|---|
+| One number in a CSV | 8 bytes (a 64-bit number) | A ${nSquaredBytes}-byte Paillier ciphertext (a number below n², ${PAILLIER_KEY_BITS * 2} bits), stored as up to ${maxHex} hexadecimal characters | ${nSquaredBytes / 8}× in binary; about ${Math.round(maxHex / 8)}× as stored text |
+| The sample CSV's ${sampleCells} numbers | ${sampleCells * 8} bytes | ${sampleColumnChars.toLocaleString("en")} characters of ciphertext | about ${Math.round(sampleColumnChars / (sampleCells * 8))}× |
+| A file's contents (AES-GCM) | ${sampleFile.size} bytes (the sample CSV) | ${sampleFile.size + aesOverhead} bytes, plus a 12-byte IV | ${aesOverhead} bytes (the GCM authentication tag), whatever the file size |
+
+**Ciphertext length versus value.** The ${allLengths.length.toLocaleString("en")} ciphertexts from the scaling test had these lengths: ${lengthList}. About ${shortShare.toFixed(1)}% are shorter than ${maxHex} characters. That is what chance predicts: a ciphertext is a random number below n², and hexadecimal drops leading zeros. The average plaintext behind the shorter ciphertexts was ${Math.round(meanOf(shortValues)).toLocaleString("en")}, and behind the full-length ones ${Math.round(meanOf(fullValues)).toLocaleString("en")} (values range from −50,000 to 149,999). Encrypting 0, 1, −1, 42, 10¹² and −999,999,999 five times each ${probeOk ? "gave lengths within 3 characters of the maximum every time" : "gave at least one length more than 3 characters below the maximum"}. **The length of a Paillier ciphertext does not reveal its value.** By contrast, the length of an AES ciphertext reveals the file's size to within 16 bytes, and the number of Paillier ciphertexts reveals how many numeric cells a CSV has.
 
 ## What this means
 
-- **AES is fast enough to be unnoticeable.** Average encryption speed: ${aesSpeeds.join(", ")}.
-- **Paillier encryption costs about ${fmt(fast.avg / BATCH)} per number** with the fast (CRT) method, against ${fmt(slow.avg / BATCH)} using the public key alone. At that rate, the 500-cell CSV limit means up to about ${Math.round((fast.avg / BATCH) * 500 / 1000)} seconds of encryption during an upload.
-- **The server's work is cheap.** Adding 500 encrypted values takes ${fmt(add500.avg)}, so homomorphic totals do not slow the server down.
-- **Reading a total costs ${fmt(dec.avg)}** (one Paillier decryption in the browser).
-- **Key generation is the slowest step and varies most** (prime search is random), but it happens only once per workspace.
+- **AES encryption is effectively free.** On this machine, encrypting a 10 MB file took ${sig2(aesEncrypt["10 MB"].avg)}.
+- **Paillier encryption is the bottleneck, and it runs on the user's device.** It costs ${sig2(perCell)} per number with the CRT method, against ${sig2(slow.avg / BATCH)} with the public key alone. A plaintext sum of 500 values takes ${sig2(plainBig.avg)}. Doing the same sum through encryption (encrypt, add, decrypt) takes about ${ratio2((perCell * 500 + add500.avg + dec.avg) / plainBig.avg)} times as long.
+- **A typical upload is quick; the 500-cell limit is the worst case.** The ${sampleCells}-cell sample CSV encrypts in ${sig2(sampleUpload.avg)}. A CSV at the 500-cell limit spends about ${sig2(perCell * 500)} Paillier-encrypting its cells, before the upload starts.
+- **Costs grow linearly with the number of cells.** Encrypting 2,000 cells took ${sig2(enc2k.avg)}, and 10,000 cells took ${sig2(enc10k.avg)} (${sig2(enc10k.avg / 10_000)} per cell). On the server, adding 2,000 ciphertexts took ${sig2(add2k.avg)} and 10,000 took ${sig2(add10k.avg)}.
+- **The server's work is cheap only because the client does the expensive part.** The server adds 100 ciphertexts in ${sig2(add100.avg)}, about ${ratio2((perCell * 100) / add100.avg)} times faster than the client encrypts those 100 numbers. The scheme moves the cost onto the user's device; it does not remove it.
+- **Reading a total costs one decryption** (${sig2(dec.avg)}), however many values were summed.
+- **Key generation is slow and varies the most** (${sig2(keygen.min)} to ${sig2(keygen.max)}) because the prime search is random. It happens once per workspace.
+- End to end, a 100-cell column takes ${sig2(e2e.avg)} to encrypt, add and decrypt.
 `;
 
-  const outPath = resolve(process.cwd(), "../docs/benchmark-results.md");
+  const outPath = resolve(ROOT, "docs/benchmark-results.md");
   writeFileSync(outPath, markdown);
   console.log(`\nSaved results to ${outPath}`);
 }

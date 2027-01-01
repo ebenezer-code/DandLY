@@ -67,7 +67,8 @@ describe("extractNumericColumns", () => {
     expect(sums).toEqual({ Price: "64.84", Quantity: "42", Revenue: "243.57" });
   });
 
-  it(`stops at ${MAX_ENCRYPTED_CELLS} cells, using whole rows`, () => {
+  it("stops at 500 cells, using whole rows", () => {
+    expect(MAX_ENCRYPTED_CELLS).toBe(500);
     const rows = Array.from({ length: 400 }, (_, i) => `${i},${i * 2}`);
     const { columns, rowsUsed, totalRows } = extractNumericColumns(["A,B", ...rows].join("\n"));
     expect(totalRows).toBe(400);
