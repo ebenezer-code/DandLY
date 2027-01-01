@@ -13,7 +13,7 @@ All 62 tests run with `npm test`, and GitHub Actions runs them on every push. Tw
 
 | README claim | Proven by |
 |---|---|
-| New files are AES-encrypted in the browser before upload; the server stores only ciphertext | U01; S06 (the server refuses uploads without encryption details) |
+| New files are AES-encrypted in the browser before upload; the server stores only the encrypted contents (metadata such as file names is not encrypted) | U01; S06 (the server refuses uploads without encryption details) |
 | The server can add encrypted numbers without decrypting them | P10, P12, S13, S14 |
 | Only people with the passphrase can read results; a wrong passphrase is rejected | W07, W08 |
 | PBKDF2-SHA256 with 600,000 iterations and a random salt | W06 (checks 600,000), W09, S05 |
@@ -79,7 +79,7 @@ This audit found claims in the earlier README that nothing proved, or that were 
 |---|---|---|
 | Hardware (Core i3, 8 GB RAM) and OS list (Windows 10, Fedora 9.0, CentOS 7…) | Never tested on these | The environments the app was actually built, tested and benchmarked on |
 | "Distributed… enhances the ability to handle higher loads and improve performance"; "very secure access control system" | No load test exists | What the system does: Clerk for sign-in, role checks in every Convex function, hosted on Vercel and Convex |
-| "Every file" is encrypted; the server "only ever" stores ciphertext | Older files are not encrypted (listed under Limitations) | "Every new file"; "stores only ciphertext" |
+| "Every file" is encrypted; the server "only ever" stores ciphertext | Older files are not encrypted (listed under Limitations) | "Every new file"; "stores only the encrypted contents", with unencrypted metadata listed under Limitations |
 | Keys are forgotten "when the user signs out, or clicks Lock" | No test covers sign-out or Lock | Keys are held in memory only, and the source code contains no browser-storage calls, so they are gone on reload (K01, a static check) |
 | "Image previews and downloads are decrypted in the browser" | No browser test | "The server has no key, so previews and downloads can only be decrypted in the browser" (follows from W03, W06, S04) |
 | Visitors who are not signed in "are redirected to the landing page" | No automated test of the redirect | The server returns data only to members of the workspace (S07, S08, S16) |

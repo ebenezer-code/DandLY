@@ -1,4 +1,10 @@
-## DandLY is a file storage system built using NextTS, Tailwind CSS, Convex backend and Clerk for authentication and User Management, and a PHE scheme for the data.
+# DandLY
+DandLY is a file storage system for teams, built with Next.js, Tailwind CSS, Convex (backend) and Clerk (sign-in and user management). Files are encrypted in the browser, and a partially homomorphic encryption (PHE) scheme lets the server add up encrypted numbers without decrypting them.
+
+- **Live site:** https://dand-ly.vercel.app
+- **Research summary (2 pages):** [docs/project-summary.pdf](docs/project-summary.pdf): research questions, related work, threat model, results and limitations
+- **Evidence:** [docs/claims-evidence.md](docs/claims-evidence.md) links each claim below to the tests that check it; [docs/benchmark-results.md](docs/benchmark-results.md) has the full measurements
+
 ## Software Development Life Cycle
 The methodology for this project is a combination of Agile and waterfall. Agile in the development of the web portion of the system because of flexibility and waterfall for the development of the encryption module because of rigidity.
 ![image](https://github.com/user-attachments/assets/564ed399-b1b3-4bc7-89f2-99450a0e946e)
@@ -11,13 +17,13 @@ It has been built and tested on:
 •	a GitHub Codespace with a 2-core Intel Xeon Platinum 8370C and Node.js 24, where the [benchmarks](docs/benchmark-results.md) were measured
 
 ## System Architecture
-This project uses a monolithic application structure, in which all parts of an app were written and deployed together - frontend, backend + database. Separate modules are where each of the functionalities is carried out within this monolithic structure. Frontend is built on Next.js and produces an orchestrated user interface. Back-end uses Convex that takes care of the application logic as well as putting interactions with database. Clerk handles sign-in and organization membership, and the Convex functions check that membership and the user's role before every read or change. The website is hosted on Vercel and the backend on Convex, so the code lives in one repository but runs on two hosted services.
+This project uses a monolithic application structure, in which all parts of the app are written and deployed together - frontend, backend + database. Separate modules are where each of the functionalities is carried out within this monolithic structure. Frontend is built on Next.js and produces an orchestrated user interface. Back-end uses Convex that takes care of the application logic as well as putting interactions with database. Clerk handles sign-in and organization membership, and the Convex functions check that membership and the user's role before every read or change. The website is hosted on Vercel and the backend on Convex, so the code lives in one repository but runs on two hosted services.
 ![image](https://github.com/user-attachments/assets/aceb38d3-7830-42fb-9274-968ddc6976e2)
 
 ## Security Design: End-to-End Encryption and the PHE Scheme
 DandLY combines two kinds of encryption:
 
-- **AES-256-GCM** protects the contents of every new file. Files are encrypted in the user's browser before upload, so the server stores only ciphertext.
+- **AES-256-GCM** protects the contents of every new file. Files are encrypted in the user's browser before upload, so the server stores only the encrypted contents. Metadata such as file names is not encrypted (see Limitations).
 - **Paillier partially homomorphic encryption (PHE)** protects numbers the server needs to calculate with. The server can add encrypted numbers together without decrypting them, and only users with the workspace passphrase can read the result.
 
 AES is used for the files themselves because Paillier works on numbers, not files, and is far too slow for bulk data. Paillier is used where the server must compute on data it is not allowed to see.
@@ -44,10 +50,11 @@ passphrase ──PBKDF2-SHA256 (600,000 iterations, random salt)──▶ AES-25
               (AES-256-GCM)                      (so it can be stored on the server)  (to detect a wrong passphrase)
 ```
 
-The server stores only:
+What the server stores:
 
 | Stored on the server | Readable by the server? |
 |---|---|
+| File names, types, upload dates, uploaders; CSV column headings | Yes (see Limitations) |
 | PBKDF2 salt and iteration count | Yes (not secret) |
 | Paillier **public** key *n* | Yes (public by design) |
 | Paillier **private** key (*p*, *q*), AES-encrypted | No |
@@ -147,7 +154,7 @@ The user interface is built with Next.js, Tailwind CSS, shadcn/ui components and
 The landing page (`/`) introduces DandLY as end-to-end encrypted file storage. It contains:
 •	**Hero section** with the headline "Your team's files, encrypted before they leave your device", sign-up buttons and an illustrated preview of the dashboard.
 •	**Features** covering end-to-end encryption, computing on encrypted data, teams, role-based access, favorites, and trash and restore.
-•	**Security section** explaining the workspace passphrase, AES-256-GCM file encryption and the Paillier scheme, with an illustration of what the server sees: encrypted CSV values, their encrypted sum, and the total that only the user's browser can decrypt.
+•	**Security section** explaining the workspace passphrase, AES-256-GCM file encryption and the Paillier scheme, with an illustration of what the server sees: encrypted CSV values, their encrypted sum, and the total, which only a browser with the workspace passphrase can decrypt.
 •	**How it works** in three steps: create an account, set a workspace passphrase, and upload.
 •	**Call to action and footer.**
 
@@ -231,7 +238,7 @@ npm run typecheck   # TypeScript for the app and the Convex functions
 npm run lint
 npm run benchmark   # times AES and Paillier; writes docs/benchmark-results.md
 ```
-The tests cover the Paillier and AES code, passphrase handling, CSV parsing, the encryption done before upload, and a static scan of the source code for browser-storage APIs (`lib/**/*.test.ts`), plus the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs the first three checks on every push and pull request. [docs/claims-evidence.md](docs/claims-evidence.md) lists each claim in this README and the test that proves it.
+The tests cover the Paillier and AES code, passphrase handling, CSV parsing, the encryption done before upload, and a static scan of the source code for browser-storage APIs (`lib/**/*.test.ts`), plus the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs the first three checks on every push and pull request. [docs/claims-evidence.md](docs/claims-evidence.md) lists each claim in this README and the tests that check it.
 
 ### Deployment
 The app is deployed on Vercel with the root directory set to `my-app`. The Vercel project needs `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as environment variables. Every push to `main` deploys automatically.
