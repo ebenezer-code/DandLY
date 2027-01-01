@@ -8,6 +8,7 @@ import {
   encrypt,
   fromHex,
   generateKeyPair,
+  isProbablePrime,
   modInverse,
   modPow,
   type PaillierPrivateKey,
@@ -39,6 +40,18 @@ describe("number theory helpers", () => {
   });
 });
 
+describe("Miller–Rabin primality test", () => {
+  it("accepts primes, including large known primes", () => {
+    for (const p of [2n, 3n, 97n, 7919n, 2n ** 127n - 1n, 2n ** 521n - 1n]) expect(isProbablePrime(p)).toBe(true);
+  });
+
+  it("rejects composites, including Carmichael numbers that fool simpler tests", () => {
+    for (const c of [1n, 4n, 561n, 1105n, 41041n, 825265n, (2n ** 127n - 1n) * (2n ** 89n - 1n)]) {
+      expect(isProbablePrime(c)).toBe(false);
+    }
+  });
+});
+
 describe("Paillier key generation", () => {
   it("produces a 2048-bit modulus from two distinct primes", () => {
     const n = fromHex(publicKey.n);
@@ -47,6 +60,8 @@ describe("Paillier key generation", () => {
     expect(n.toString(2)).toHaveLength(2048);
     expect(p * q).toBe(n);
     expect(p).not.toBe(q);
+    expect(isProbablePrime(p)).toBe(true);
+    expect(isProbablePrime(q)).toBe(true);
   });
 });
 

@@ -21,6 +21,14 @@ describe("AES-256-GCM", () => {
     const a = await encryptBytes(key, data);
     const b = await encryptBytes(key, data);
     expect(a.iv).not.toBe(b.iv);
+    expect(fromBase64(a.iv)).toHaveLength(12); // 96-bit nonce
+  });
+
+  it("derives keys that cannot be exported from the browser", async () => {
+    const key = await deriveKey("a passphrase", new Uint8Array(new ArrayBuffer(16)), 1000);
+    expect(key.extractable).toBe(false);
+    expect(key.algorithm).toMatchObject({ name: "AES-GCM", length: 256 });
+    await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
   });
 
   it("detects tampering", async () => {
@@ -61,5 +69,12 @@ describe("workspace keys", () => {
   it("rejects a wrong passphrase", async () => {
     const { stored } = await createWorkspaceKeys(PASSPHRASE);
     await expect(unlockWorkspaceKeys(stored, "wrong passphrase")).rejects.toBeInstanceOf(WrongPassphraseError);
+  });
+
+  it("gives every workspace its own random salt and keys", async () => {
+    const [a, b] = await Promise.all([createWorkspaceKeys(PASSPHRASE), createWorkspaceKeys(PASSPHRASE)]);
+    expect(fromBase64(a.stored.salt)).toHaveLength(16);
+    expect(a.stored.salt).not.toBe(b.stored.salt);
+    expect(a.stored.paillierPublicKey.n).not.toBe(b.stored.paillierPublicKey.n);
   });
 });

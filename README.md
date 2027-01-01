@@ -4,30 +4,20 @@ The methodology for this project is a combination of Agile and waterfall. Agile 
 ![image](https://github.com/user-attachments/assets/564ed399-b1b3-4bc7-89f2-99450a0e946e)
 
 ## System Requirements
-The system requirements are divided into two: Hardware and software requirements.
-Hardware Requirements
-•	Intel Core I3 
-•	2.5GHz
-•	8Gb RAM
-•	100GB HDD space
+DandLY runs in a modern web browser (it needs the Web Crypto API and JavaScript `BigInt`). To develop or run it yourself you need Node.js 20.9 or later.
 
-## Software Requirements
-•	Windows 10
-•	Ubuntu 18.3
-•	Mac OS x
-•	Fedora 9.0
-•	RedHat 8
-•	Centos 7
+It has been built and tested on:
+•	Ubuntu Linux in GitHub Actions (Node.js 22), where every push is typechecked, linted and tested
+•	a GitHub Codespace with a 2-core Intel Xeon Platinum 8370C and Node.js 24, where the [benchmarks](docs/benchmark-results.md) were measured
 
 ## System Architecture
-This project uses a monolithic application structure, in which all parts of an app were written and deployed together - frontend, backend + database. Separate modules are where each of the functionalities is carried out within this monolithic structure. Frontend is built on Next.js and produces an orchestrated user interface. Back-end uses Convex that takes care of the application logic as well as putting interactions with database. The ecosystem utilizes Clerk for strong authentication and authorization making it a very secure access control system. Even though a monolith - is distributed because it will be expected to span multiple servers or services.
-This distributed approach enhances the application’s ability to handle higher loads and improve performance while maintaining the simplicity and coherence of a single, unified application.
+This project uses a monolithic application structure, in which all parts of an app were written and deployed together - frontend, backend + database. Separate modules are where each of the functionalities is carried out within this monolithic structure. Frontend is built on Next.js and produces an orchestrated user interface. Back-end uses Convex that takes care of the application logic as well as putting interactions with database. Clerk handles sign-in and organization membership, and the Convex functions check that membership and the user's role before every read or change. The website is hosted on Vercel and the backend on Convex, so the code lives in one repository but runs on two hosted services.
 ![image](https://github.com/user-attachments/assets/aceb38d3-7830-42fb-9274-968ddc6976e2)
 
 ## Security Design: End-to-End Encryption and the PHE Scheme
 DandLY combines two kinds of encryption:
 
-- **AES-256-GCM** protects the contents of every file. Files are encrypted in the user's browser before upload, so the server only ever stores ciphertext.
+- **AES-256-GCM** protects the contents of every new file. Files are encrypted in the user's browser before upload, so the server stores only ciphertext.
 - **Paillier partially homomorphic encryption (PHE)** protects numbers the server needs to calculate with. The server can add encrypted numbers together without decrypting them, and only users with the workspace passphrase can read the result.
 
 AES is used for the files themselves because Paillier works on numbers, not files, and is far too slow for bulk data. Paillier is used where the server must compute on data it is not allowed to see.
@@ -63,10 +53,10 @@ The server stores only:
 | File contents, AES-encrypted | No |
 | File sizes and CSV values, Paillier-encrypted | No |
 
-The passphrase and the AES key never leave the browser. When a user unlocks a workspace, the browser derives the AES key, decrypts the key-check value to confirm the passphrase is correct, and decrypts the Paillier private key. Unlocked keys are held **in memory only** and are forgotten when the page is reloaded, the user signs out, or the user clicks **Lock**.
+The passphrase and the AES key never leave the browser: the server refuses any request that tries to send a passphrase or an unencrypted private key, and the AES key is created as non-extractable, so even the page's own code cannot export it. When a user unlocks a workspace, the browser derives the AES key, decrypts the key-check value to confirm the passphrase is correct, and decrypts the Paillier private key. Unlocked keys are held **in memory only** and the app never writes to browser storage (local storage, session storage, IndexedDB or cookies), so the keys are gone when the page is reloaded.
 
 ### File encryption (AES-256-GCM)
-Each file is encrypted with the workspace AES key and a fresh random 96-bit IV (nonce), using the browser's built-in Web Crypto API. GCM is an *authenticated* mode: if a single bit of the stored file is changed, decryption fails instead of returning corrupted data. Image previews and downloads are decrypted in the browser.
+Each file is encrypted with the workspace AES key and a fresh random 96-bit IV (nonce), using the browser's built-in Web Crypto API. GCM is an *authenticated* mode: if a single bit of the stored file is changed, decryption fails instead of returning corrupted data. The server has no key, so image previews and downloads can only be decrypted in the browser.
 
 ### The PHE scheme (Paillier)
 Paillier encryption is **additively homomorphic**: multiplying two ciphertexts produces a ciphertext of the *sum* of the two plaintexts. DandLY's implementation is written from scratch using JavaScript `BigInt`, with 2048-bit keys.
@@ -101,14 +91,19 @@ sequenceDiagram
 ```
 
 ### Performance
-Measured with 2048-bit Paillier keys on the development machine:
+Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark` in Node.js 24 on a 2-core Intel Xeon (GitHub Codespace). Full results, including the fastest and slowest runs, are in [docs/benchmark-results.md](docs/benchmark-results.md). Times in a browser depend on the user's device.
 
-| Operation | Time |
+| Operation | Average time |
 |---|---|
-| Creating workspace keys (Paillier key pair + PBKDF2) | about 1 second |
-| Unlocking a workspace (PBKDF2) | about 0.1 seconds |
-| Paillier-encrypting one number | about 35 ms |
-| Decrypting one total | about 60 ms |
+| Generating a Paillier key pair (once per workspace) | 400 ms (varied from 209 to 708 ms) |
+| Unlocking a workspace (PBKDF2, 600,000 iterations) | 119 ms |
+| AES-encrypting a 1 MB file | 0.8 ms |
+| AES-encrypting a 10 MB file | 11 ms |
+| Paillier-encrypting one number (fast CRT method) | 29 ms |
+| Paillier-encrypting one number (public key only) | 50 ms |
+| Server adding 500 encrypted numbers | 15 ms |
+| Decrypting one total | 51 ms |
+| Encrypt 100 numbers, add them, decrypt the total | 3.0 s |
 
 Encryption uses the Chinese Remainder Theorem with the private primes to speed up the expensive $r^n \bmod n^2$ step. Even so, to keep uploads quick, only the **first 500 numeric cells** of a CSV are Paillier-encrypted for analysis. The whole file is always AES-encrypted.
 
@@ -125,6 +120,8 @@ Encryption uses the Chinese Remainder Theorem with the private primes to speed u
 | `my-app/lib/crypto/paillier.ts` | Paillier key generation, encryption, decryption and homomorphic addition |
 | `my-app/lib/crypto/aes.ts` | AES-256-GCM encryption and PBKDF2 key derivation |
 | `my-app/lib/crypto/workspace-keys.ts` | Creating and unlocking a workspace's keys |
+| `my-app/lib/crypto/upload.ts` | Encrypting a file, its size and its CSV numbers before upload |
+| `my-app/scripts/benchmark.ts` | Timing the AES and Paillier operations |
 | `my-app/lib/csv.ts` | CSV parsing and conversion of numbers to exact whole numbers |
 | `my-app/convex/encryption.ts` | Server-side homomorphic sums for storage and CSV columns |
 | `my-app/app/dashboard/encryption-provider.tsx` | Holds unlocked keys in browser memory |
@@ -152,7 +149,7 @@ The header stays at the top while scrolling and links to each section. Signed-in
 ![Landing page security section](docs/screenshots/landing-security.png)
 
 #### Sign-in and Registration
-Sign-in and registration are provided by Clerk as pop-up dialogs, opened from the header or the landing page buttons. After signing in, users are taken straight to their files. The dashboard pages are protected: visitors who are not signed in are redirected to the landing page.
+Sign-in and registration are provided by Clerk as pop-up dialogs, opened from the header or the landing page buttons. After signing in, users are taken straight to their files. The server returns a workspace's files, keys and totals only to signed-in members of that workspace.
 ![Sign-in dialog](docs/screenshots/sign-in.png)
 
 #### Dashboard
@@ -221,11 +218,12 @@ To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-dat
 ### Running the tests
 ```bash
 cd my-app
-npm test            # 50 tests: encryption library and Convex backend rules
+npm test            # 60 tests: encryption library, upload encryption and Convex backend rules
 npm run typecheck   # TypeScript for the app and the Convex functions
 npm run lint
+npm run benchmark   # times AES and Paillier; writes docs/benchmark-results.md
 ```
-The tests cover the Paillier and AES code, passphrase handling and CSV parsing (`lib/**/*.test.ts`), and the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs all three checks on every push and pull request.
+The tests cover the Paillier and AES code, passphrase handling, CSV parsing, the encryption done before upload, and a check that the app never uses browser storage (`lib/**/*.test.ts`), plus the backend's access rules and homomorphic sums using an in-memory Convex database (`convex/files.test.ts`). GitHub Actions runs the first three checks on every push and pull request. [docs/claims-evidence.md](docs/claims-evidence.md) lists each claim in this README and the test that proves it.
 
 ### Deployment
 The app is deployed on Vercel with the root directory set to `my-app`. The Vercel project needs `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as environment variables. Every push to `main` deploys automatically.

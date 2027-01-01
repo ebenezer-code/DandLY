@@ -87,6 +87,19 @@ describe("workspace encryption setup", () => {
     expect((await as("member").query(api.encryption.getWorkspaceKeys, { orgID: "member" }))?.status).toBe("ready");
   });
 
+  it("refuses to receive a passphrase or an unencrypted private key", async () => {
+    const { as } = await setup();
+    await expect(
+      as("admin").mutation(api.encryption.setUpWorkspaceEncryption, { ...keysFor(ORG), passphrase: "secret" } as never),
+    ).rejects.toThrow();
+    await expect(
+      as("admin").mutation(api.encryption.setUpWorkspaceEncryption, {
+        ...keysFor(ORG),
+        paillierPrivateKey: { p: "1", q: "2" },
+      } as never),
+    ).rejects.toThrow();
+  });
+
   it("rejects weak key derivation settings", async () => {
     const { as } = await setup();
     await expect(

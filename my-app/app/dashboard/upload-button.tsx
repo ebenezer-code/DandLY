@@ -28,10 +28,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { api } from "@/convex/_generated/api";
 import { Doc } from "@/convex/_generated/dataModel";
-import { encryptBytes } from "@/lib/crypto/aes";
-import { createFastEncryptor, encodeSigned } from "@/lib/crypto/paillier";
-import { UnlockedKeys } from "@/lib/crypto/workspace-keys";
-import { extractNumericColumns } from "@/lib/csv";
+import { encryptForUpload } from "@/lib/crypto/upload";
 import { useEncryption } from "./encryption-provider";
 
 const formSchema = z.object({
@@ -52,56 +49,6 @@ function getSupportedFileType(file: File): Doc<"files">["type"] | undefined {
   if (file.type.startsWith("image/")) return "image";
   if (file.name.toLowerCase().endsWith(".csv")) return "csv";
   return mimeTypes[file.type];
-}
-
-/** Lets the browser repaint (progress text) between chunks of heavy work. */
-const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-/**
- * Encrypts a file entirely in the browser:
- *  - the bytes with AES-256-GCM,
- *  - the size with Paillier (so the server can total storage without seeing sizes),
- *  - for CSVs, each numeric cell with Paillier (so the server can sum columns).
- */
-async function encryptForUpload(
-  file: File,
-  type: Doc<"files">["type"],
-  keys: UnlockedKeys,
-  onProgress: (message: string) => void,
-) {
-  const paillierEncrypt = createFastEncryptor(keys.paillierPublicKey, keys.paillierPrivateKey);
-  const bytes = await file.arrayBuffer();
-
-  onProgress("Encrypting file…");
-  await nextFrame();
-  const { iv, ciphertext } = await encryptBytes(keys.aesKey, bytes);
-  const encryptedSize = paillierEncrypt(BigInt(file.size));
-
-  let encryptedColumns: { columnIndex: number; name: string; decimals: number; values: string[] }[] | undefined;
-  if (type === "csv") {
-    const { columns } = extractNumericColumns(new TextDecoder().decode(bytes));
-    const total = columns.reduce((sum, column) => sum + column.values.length, 0);
-    let done = 0;
-    encryptedColumns = [];
-    for (const column of columns) {
-      const values: string[] = [];
-      for (const value of column.values) {
-        values.push(paillierEncrypt(encodeSigned(keys.paillierPublicKey, value)));
-        done++;
-        if (done % 10 === 0) {
-          onProgress(`Encrypting CSV values with Paillier… ${done}/${total}`);
-          await nextFrame();
-        }
-      }
-      encryptedColumns.push({ columnIndex: column.index, name: column.name, decimals: column.decimals, values });
-    }
-  }
-
-  return {
-    ciphertext,
-    encryption: { iv, mimeType: file.type || "application/octet-stream", encryptedSize },
-    encryptedColumns,
-  };
 }
 
 export function UploadButton() {

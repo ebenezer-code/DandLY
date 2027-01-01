@@ -103,7 +103,7 @@ const SMALL_PRIMES: bigint[] = (() => {
 })();
 
 /** Miller–Rabin probabilistic primality test. */
-function isProbablePrime(n: bigint, rounds = 40): boolean {
+export function isProbablePrime(n: bigint, rounds = 40): boolean {
   if (n < 2n) return false;
   for (const p of SMALL_PRIMES) {
     if (n === p) return true;
