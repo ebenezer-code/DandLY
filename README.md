@@ -233,7 +233,7 @@ To try it, upload the sample file [`docs/sample-data/sales.csv`](docs/sample-dat
 ### Running the tests
 ```bash
 cd my-app
-npm test            # 62 tests: encryption library, upload encryption, Convex backend rules and docs/claims-evidence.md
+npm test            # 63 tests: encryption library, upload encryption, Convex backend rules and docs/claims-evidence.md
 npm run typecheck   # TypeScript for the app and the Convex functions
 npm run lint
 npm run benchmark   # times AES and Paillier; writes docs/benchmark-results.md

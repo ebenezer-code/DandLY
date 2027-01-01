@@ -6,7 +6,7 @@ DandLY is a web app for storing and sharing team files. Files are encrypted in t
 
 Most cloud storage providers hold the keys to the files they store, so a breach or a dishonest administrator exposes everything. End-to-end encryption removes that risk, but then the server cannot compute anything on the data, not even a total. This project tests whether partially homomorphic encryption (Paillier) can restore simple server-side computation in an end-to-end encrypted store, and at what cost.
 
-- **RQ1.** How much latency does client-side Paillier encryption add to a storage workflow, compared with AES alone and with no encryption?
+- **RQ1.** How much client-side computation does Paillier encryption add to an upload, compared with AES alone and with no encryption? Network transfer and storage latency are not measured.
 - **RQ2.** How is the computational cost split between client and server, and how does it grow with the number of values?
 - **RQ3.** What can the server learn from what it stores, including from the length of ciphertexts?
 
@@ -56,7 +56,7 @@ Averages of 10 runs, measured with `npm run benchmark` at commit `6b6a034` in No
 | Plaintext sum of 500 numbers, for comparison | 0.032 ms |
 | Storage per number: plaintext / Paillier ciphertext | 8 bytes / 512 bytes |
 
-**Answer to RQ1.** AES adds almost nothing. Paillier adds about 32 ms per number, so a typical upload like the sample CSV takes 0.6 s to encrypt and a file at the 500-cell limit about 16 s. A sum through encryption costs about 500,000 times a plaintext sum, and each number takes 64 times more storage. *(Table 2, rows 1–3 and 7–8.)*
+**Answer to RQ1.** These are computation times on the user's device, before the upload starts; network and database time are not included. AES adds almost nothing. Paillier adds about 32 ms per number, so a typical upload like the sample CSV takes 0.6 s to encrypt and a file at the 500-cell limit about 16 s. A sum through encryption costs about 500,000 times a plaintext sum, and each number takes 64 times more storage. *(Table 2, rows 1–3 and 7–8.)*
 
 **Answer to RQ2.** The client does about 1,400 times more work per value than the server (32 ms to encrypt against about 0.02 ms to add), and both costs grow linearly. The server's work is cheap only because the expensive step has moved to the user's device, where hardware is slowest. Reading any total costs one decryption. *(Table 2, rows 2 and 4–6.)*
 
@@ -64,7 +64,7 @@ Averages of 10 runs, measured with `npm run benchmark` at commit `6b6a034` in No
 
 ## 6. Validation
 
-- **62 automated tests**, run by GitHub Actions on every push. They cover the cryptography, the encryption done before upload, the server's access rules, and homomorphic sums on an in-memory database. One test is a static scan of the source code for browser-storage APIs. It checks that keys are never written to storage in the app's own code, but it does not run the app.
+- **63 automated tests**, run by GitHub Actions on every push. They cover the cryptography, the encryption done before upload, the server's access rules, and homomorphic sums on an in-memory database. One test is a static scan of the source code for browser-storage APIs. It checks that keys are never written to storage in the app's own code, but it does not run the app.
 - **Claims audit.** Each claim in the README cites test IDs in `docs/claims-evidence.md`, and a test fails if that document cites a test that does not exist. Claims that nothing proved were removed or reworded, with each correction recorded. Deliberately breaking access control, and separately sending files unencrypted, made the relevant tests fail.
 
 ## 7. Relation to the 2024 project report

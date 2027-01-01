@@ -87,11 +87,28 @@ function randomData(size: number) {
 /** CSV-like values with 2 decimals, stored as whole numbers (cents), from -50,000 to 149,999. */
 const cellValues = (count: number) => Array.from({ length: count }, (_, i) => BigInt(((i * 7919) % 200_000) - 50_000));
 
+const RESULTS_FILE = "docs/benchmark-results.md";
+
+/** Files changed since the last commit, ignoring this script's own output file. */
+function changedFiles() {
+  // -z gives NUL-separated entries; a rename or copy is "R  new" followed by a separate "old" entry.
+  const entries = execSync("git status --porcelain -z", { cwd: ROOT }).toString().split("\0").filter(Boolean);
+  const files: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    files.push(entries[i].slice(3));
+    if (/^[RC]/.test(entries[i])) i++;
+  }
+  return files.filter((file) => file !== RESULTS_FILE);
+}
+
 function gitCommit() {
   try {
     const hash = execSync("git rev-parse --short HEAD", { cwd: ROOT }).toString().trim();
-    const dirty = execSync("git status --porcelain -- my-app", { cwd: ROOT }).toString().trim() !== "";
-    return dirty ? `${hash}\` plus uncommitted changes in \`my-app` : hash;
+    // Any change anywhere in the repository (code, docs or untracked files) marks the run as not reproducible from the commit.
+    const changed = changedFiles();
+    if (changed.length === 0) return `\`${hash}\``;
+    const listed = changed.slice(0, 5).join(", ") + (changed.length > 5 ? ", …" : "");
+    return `\`${hash}\` plus uncommitted changes to ${changed.length} file${changed.length === 1 ? "" : "s"} (${listed})`;
   } catch {
     return "unknown";
   }
@@ -260,8 +277,23 @@ async function main() {
       return { len, observed: lengthCounts.get(len) ?? 0, expected: p * allLengths.length, p };
     });
   const expectedShortShare = pAtMost(maxHex - 1) * 100;
-  const chiSquare = lengthRows.filter((r) => r.expected >= 5).reduce((sum, r) => sum + (r.observed - r.expected) ** 2 / r.expected, 0);
-  const chiDf = lengthRows.filter((r) => r.expected >= 5).length - 1;
+  // Chi-square classes: single lengths from the longest down, while both that length and everything shorter
+  // are expected at least 5 times; the rest are pooled into one "this length or shorter" class, so no ciphertext is dropped.
+  const total = allLengths.length;
+  const chiClasses: { label: string; observed: number; expected: number }[] = [];
+  let len = maxHex;
+  while ((pAtMost(len) - pAtMost(len - 1)) * total >= 5 && pAtMost(len - 1) * total >= 5) {
+    chiClasses.push({ label: String(len), observed: lengthCounts.get(len) ?? 0, expected: (pAtMost(len) - pAtMost(len - 1)) * total });
+    len--;
+  }
+  chiClasses.push({
+    label: `${len} or shorter`,
+    observed: allLengths.filter((l) => l <= len).length,
+    expected: pAtMost(len) * total,
+  });
+  const chiSquare = chiClasses.reduce((sum, c) => sum + (c.observed - c.expected) ** 2 / c.expected, 0);
+  const chiDf = chiClasses.length - 1;
+  const pooledLengths = [...new Set(allLengths.filter((l) => l <= len))].sort((a, b) => b - a);
 
   const probeValues = [0n, 1n, -1n, 42n, 1_000_000_000_000n, -999_999_999n];
   const probeOk = probeValues.every((v) =>
@@ -283,10 +315,6 @@ async function main() {
       )
       .join("\n");
   const header = "| Test | Runs | Average (ms) | Fastest (ms) | Slowest (ms) | Notes |\n|---|---|---|---|---|---|";
-  const lengthList = [...lengthCounts.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([l, c]) => `${l} characters (${c.toLocaleString("en")})`)
-    .join(", ");
 
   const markdown = `# Benchmark results
 
@@ -294,7 +322,7 @@ Produced by \`my-app/scripts/benchmark.ts\`. To reproduce, run \`npm run benchma
 
 ## Setup
 
-- **Run on:** ${startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC (finished ${finishedAt.toISOString().slice(11, 16)} UTC), code at commit \`${gitCommit()}\`
+- **Run on:** ${startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC (finished ${finishedAt.toISOString().slice(11, 16)} UTC), code at commit ${gitCommit()}. The check for uncommitted changes covers the whole repository except this results file, which every run rewrites.
 - **Machine:** a GitHub Codespace, which is a cloud virtual machine: ${cpus()[0].model}, ${cpus().length} cores, ${Math.round(totalmem() / 1024 ** 3)} GB RAM. It is **not** a laptop or a phone.
 - **Runtime:** Node.js ${process.version}. Node uses the same V8 JavaScript engine and Web Crypto API as Chrome, but these are not in-browser measurements.
 - **Keys:** AES-256-GCM; Paillier ${PAILLIER_KEY_BITS}-bit; PBKDF2-SHA256 with ${PBKDF2_ITERATIONS.toLocaleString("en")} iterations.
@@ -346,9 +374,9 @@ ${table("scaling")}
 |---|---|---|
 ${lengthRows.map((r) => `| ${r.len} | ${r.observed.toLocaleString("en")} | ${r.expected.toFixed(1)} |`).join("\n")}
 
-A chi-square comparison of the rows with at least 5 expected ciphertexts gives χ² = ${chiSquare.toFixed(2)} with ${chiDf} degree${chiDf === 1 ? "" : "s"} of freedom (the 5% critical value is ${chiDf === 1 ? "3.84" : chiDf === 2 ? "5.99" : "7.81"}). The average plaintext behind the shorter ciphertexts was ${Math.round(meanOf(shortValues)).toLocaleString("en")}, and behind the full-length ones ${Math.round(meanOf(fullValues)).toLocaleString("en")} (values range from −50,000 to 149,999). Encrypting 0, 1, −1, 42, 10¹² and −999,999,999 five times each ${probeOk ? "gave lengths within 3 characters of the maximum every time" : "gave at least one length more than 3 characters below the maximum"}.
+A chi-square goodness-of-fit test uses all ${total.toLocaleString("en")} ciphertexts. Lengths expected fewer than 5 times are pooled into one class, "${chiClasses.at(-1)!.label}" (${pooledLengths.join(", ")}: ${chiClasses.at(-1)!.observed} observed, ${chiClasses.at(-1)!.expected.toFixed(1)} expected), leaving ${chiClasses.length} classes (${chiClasses.map((c) => c.label).join("; ")}). It gives χ² = ${chiSquare.toFixed(2)} with ${chiDf} degree${chiDf === 1 ? "" : "s"} of freedom (the 5% critical value is ${chiDf === 1 ? "3.84" : chiDf === 2 ? "5.99" : "7.81"}). The average plaintext behind the shorter ciphertexts was ${Math.round(meanOf(shortValues)).toLocaleString("en")}, and behind the full-length ones ${Math.round(meanOf(fullValues)).toLocaleString("en")} (values range from −50,000 to 149,999). Encrypting 0, 1, −1, 42, 10¹² and −999,999,999 five times each ${probeOk ? "gave lengths within 3 characters of the maximum every time" : "gave at least one length more than 3 characters below the maximum"}.
 
-**What this shows, and what it does not.** Paillier encryption is randomised, so a ciphertext's length should not depend on the value encrypted. These 10,000 samples from one key are consistent with that. They are not a proof. The actual guarantee is Paillier's semantic security, which holds if the decisional composite residuosity (DCR) assumption holds (Paillier, *Eurocrypt* 1999). By contrast, the length of an AES ciphertext reveals a file's size to within 16 bytes, and the number of Paillier ciphertexts reveals how many numeric cells a CSV has.
+**What this shows, and what it does not.** Paillier encryption is randomised, so a ciphertext's length should not depend on the value encrypted. These ${total.toLocaleString("en")} samples from one key are consistent with that. The test is weak evidence, not a proof: ${(100 - shortShare).toFixed(0)}% of ciphertexts have the full length, so only the few shorter ones carry information, and a small dependence of length on value would not be detected. The actual guarantee is Paillier's semantic security, which holds if the decisional composite residuosity (DCR) assumption holds (Paillier, *Eurocrypt* 1999). By contrast, the length of an AES ciphertext reveals a file's size to within 16 bytes, and the number of Paillier ciphertexts reveals how many numeric cells a CSV has.
 
 ## What this means
 
@@ -362,7 +390,7 @@ A chi-square comparison of the rows with at least 5 expected ciphertexts gives �
 - End to end, a 100-cell column takes ${sig2(e2e.avg)} to encrypt, add and decrypt.
 `;
 
-  const outPath = resolve(ROOT, "docs/benchmark-results.md");
+  const outPath = resolve(ROOT, RESULTS_FILE);
   writeFileSync(outPath, markdown);
   console.log(`\nSaved results to ${outPath}`);
 }

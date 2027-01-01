@@ -1,13 +1,13 @@
 # README claims and the evidence for them
 
-Every security or behaviour claim in the [README](../README.md) is listed below with the tests that prove it. Tests are cited by an ID such as **P10**. The [test index](#test-index) at the end maps each ID to its file and its exact name in the code, so you can search for it. To run one test:
+Every security or behaviour claim in the [README](../README.md) is listed below with the tests that check it. Tests are cited by an ID such as **P10**. The [test index](#test-index) at the end maps each ID to its file and its exact name in the code, so you can search for it. To run one test:
 
 ```bash
 cd my-app
 npx vitest run lib/crypto/paillier.test.ts -t "adds encrypted values without decrypting them"
 ```
 
-All 62 tests run with `npm test`, and GitHub Actions runs them on every push. Two of them (`my-app/lib/claims-evidence.test.ts`) check this document. They fail if the index names a test that does not exist, or if a claim cites an ID that is not in the index.
+All 63 tests run with `npm test`, and GitHub Actions runs them on every push. Three of them (`my-app/lib/claims-evidence.test.ts`) check this document. They fail if the index has a different number of rows from the count it states, if a test it names is not declared under that exact name in the named `describe` block, or if a claim cites an ID that is not in the index.
 
 ## Encryption
 
@@ -139,5 +139,7 @@ This audit found claims in the earlier README that nothing proved, or that were 
 | S14 | `my-app/convex/files.test.ts` | homomorphic computation on the server | `sums encrypted CSV columns, across storage chunks` |
 | S15 | `my-app/convex/files.test.ts` | homomorphic computation on the server | `refuses more than 500 encrypted cells per file` |
 | S16 | `my-app/convex/files.test.ts` | homomorphic computation on the server | `returns nothing to outsiders` |
+
+The index lists 50 tests. `my-app/lib/claims-evidence.test.ts` checks this file on every test run. The number of rows must match that count. Each test must be declared under its exact name (as `it("…"`, `test("…"` or after `it.each`) inside the named `describe` block of the named file. Every ID cited above the index must be in the index. The reverse is not required: some indexed tests are not cited by any claim.
 
 P06, C03 and C04 are `it.each` tests. The name in the code contains `%s` or `%i`, which Vitest fills in for each case (P06 runs for 0, 1, 42, 1,048,576 and 123,456,789,012,345). To run them, use part of the name: `-t "round-trips"`, `-t "converts"` or `-t "formats"`.
