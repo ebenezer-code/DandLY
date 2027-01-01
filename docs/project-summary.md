@@ -6,68 +6,75 @@ DandLY is a web app for storing and sharing team files. Files are encrypted in t
 
 Most cloud storage providers hold the keys to the files they store, so a breach or a dishonest administrator exposes everything. End-to-end encryption removes that risk, but then the server cannot compute anything on the data, not even a total. This project tests whether partially homomorphic encryption (Paillier) can restore simple server-side computation in an end-to-end encrypted store, and at what cost.
 
-| Research question | How it is answered |
-|---|---|
-| **RQ1.** How much latency does client-side Paillier encryption add to a storage workflow, compared with AES alone and with no encryption? | Timed AES and Paillier operations, a plaintext baseline, and a real upload of the sample CSV |
-| **RQ2.** How is the computational cost split between client and server, and how does it grow with the number of values? | Client encryption against server addition, at 100 to 10,000 values |
-| **RQ3.** What can the server learn from what it stores, including from the length of ciphertexts? | Inventory of stored fields; measured ciphertext lengths for 10,000 values |
+- **RQ1.** How much latency does client-side Paillier encryption add to a storage workflow, compared with AES alone and with no encryption?
+- **RQ2.** How is the computational cost split between client and server, and how does it grow with the number of values?
+- **RQ3.** What can the server learn from what it stores, including from the length of ciphertexts?
 
-## 2. System and threat model
+## 2. Related work
 
-**Stack:** Next.js website on Vercel, Convex backend (database, file storage, server functions), Clerk for sign-in. All encryption runs in the browser, using the Web Crypto API and a Paillier implementation written for this project.
+**Paillier (1999)** is additively homomorphic: multiplying ciphertexts adds the plaintexts. It is semantically secure under the decisional composite residuosity (DCR) assumption. **Fully homomorphic encryption** began with Gentry's bootstrapping (2009) and became more practical with BGV (2011), BFV (2012) and CKKS (2017), as implemented in libraries such as Microsoft SEAL. These schemes support arbitrary computation and are believed to resist quantum attacks, but their ciphertexts, keys and running times are far larger. **CryptDB** (Popa et al., 2011) is the closest system: an encrypted SQL database that uses Paillier for `SUM` queries against an honest-but-curious database server. It relies on a trusted proxy that holds the keys. End-to-end encrypted storage services take the opposite approach: files are opaque to the server, so it computes nothing on them.
 
-- **Keys.** An admin sets a workspace passphrase. PBKDF2-SHA256 (600,000 iterations, random salt) turns it into an AES-256 key. The browser also generates a 2048-bit Paillier key pair. The Paillier private key is stored on the server only after being encrypted with the AES key. Unlocked keys stay in browser memory.
+**Where DandLY fits.** DandLY combines end-to-end encrypted file storage with CryptDB-style Paillier sums, without a trusted proxy. Keys come from a passphrase, exist only in the browser, and encryption runs in ordinary web JavaScript. The contribution is this integration and a measurement of what it costs, not new cryptography.
+
+## 3. System and threat model
+
+- **Keys.** An admin sets a workspace passphrase. PBKDF2-SHA256 (600,000 iterations, random salt) turns it into an AES-256 key. The browser also generates a 2048-bit Paillier key pair. The Paillier private key is encrypted with AES-256-GCM under the passphrase-derived key before it is stored on the server.
 - **Upload.** The file is encrypted with AES-256-GCM. Its size and up to 500 numeric CSV cells are encrypted with Paillier. Only ciphertext is sent.
-- **Computation.** Multiplying Paillier ciphertexts yields an encryption of the sum of the plaintexts. The server computes encrypted storage totals and column sums; the browser decrypts only the totals.
+- **Computation.** The server multiplies ciphertexts to produce encrypted storage totals and column sums. The browser decrypts only the totals.
+- **Stack.** Next.js on Vercel; Convex for the database, storage and server functions; Clerk for sign-in.
 
-**Threat model.** The server is *honest but curious*: it may read everything it stores and receives, but it runs the protocol correctly and returns correct results.
+**Threat model.** The server is *honest but curious*: it may read everything it stores and receives, but it runs the protocol correctly. **The integrity of computed results is therefore out of scope**: a server that deviates from the protocol, for example by returning a wrong total, is not covered (section 8).
 
-## 3. What the server can and cannot see (RQ3)
+## 4. What the server can and cannot see
+
+*Table 1. Information visible to the server.*
 
 | The server **can** see | The server **cannot** see |
 |---|---|
 | File names, types, upload dates, uploaders; workspace membership and roles | File contents |
 | Each file's size, to within 16 bytes, from the AES ciphertext length | The file sizes stored in the database (Paillier-encrypted) |
-| CSV column headings, decimal places per column, and the number of numeric cells | The numbers in CSV files |
-| The PBKDF2 salt and iteration count; the Paillier public key | The passphrase, the AES key, the Paillier private key |
+| CSV column headings, decimal places per column, number of numeric cells | The numbers in CSV files |
+| PBKDF2 salt and iteration count; the Paillier public key | The passphrase, the AES key, the Paillier private key |
 | The encrypted totals it computes | The values of those totals |
 
-**Ciphertext length does not leak values.** Of 10,000 Paillier ciphertexts, 92% were exactly 1,024 hexadecimal characters long and the rest were 1 to 3 characters shorter. That is the rate expected by chance, because hexadecimal drops leading zeros. The average plaintext behind shorter and full-length ciphertexts was almost the same (49,220 against 50,045). Very small and very large values gave the same lengths.
+**Ciphertext length.** Hexadecimal drops leading zeros, so a ciphertext is shorter than 1,024 digits when it is below 16^1023. For the benchmark key, evenly spread ciphertexts would fall below that 10.41% of the time. The measured rate over 10,000 ciphertexts was 10.44%, and a chi-square test across length classes gave χ² = 2.09 (2 degrees of freedom; 5% critical value 5.99). Shorter and full-length ciphertexts hid almost the same average value. This is consistent with length being independent of the value, but it is not a proof. The guarantee is Paillier's semantic security under DCR.
 
-## 4. Results (RQ1, RQ2)
+## 5. Results and answers
 
-All figures are averages of 10 runs, except where noted. They were measured in Node.js 24 on a GitHub Codespace, a cloud virtual machine with a 2-core Intel Xeon, not a laptop or phone. Each operation uses one core. Full tables: `docs/benchmark-results.md`.
+Averages of 10 runs, measured with `npm run benchmark` at commit `6b6a034` in Node.js 24. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon), not a laptop or phone, and each operation uses one core. A previous run on the same machine was about 10% faster. Full tables are in `docs/benchmark-results.md`.
+
+*Table 2. Timing and storage results.*
 
 | Measurement | Result |
 |---|---|
-| AES-256-GCM, encrypt a 1 MB / 10 MB file | 0.94 ms / 9.9 ms |
-| Paillier, encrypt one number (CRT method / public key only) | 29 ms / 50 ms |
-| Upload encryption of the sample CSV (157 bytes, 18 numeric cells) | 560 ms |
-| Client: encrypt 2,000 cells (3 runs) / 10,000 cells (1 run) | 58 s / 290 s |
-| Server: add 100 / 500 / 2,000 / 10,000 ciphertexts | 2.0 / 10 / 42 / 210 ms |
-| Client: decrypt one total | 47 ms |
-| Plaintext sum of 500 numbers, for comparison | 0.034 ms |
+| AES-256-GCM, encrypt a 1 MB / 10 MB file | 0.80 ms / 11 ms |
+| Paillier, encrypt one number (CRT method / public key only) | 32 ms / 55 ms |
+| Upload encryption of the sample CSV (157 bytes, 18 numeric cells) | 620 ms |
+| Client: encrypt 2,000 / 10,000 cells (*indicative*: 3 runs / 1 run) | 65 s / 330 s |
+| Server: add 100 / 500 / 2,000 / 10,000 ciphertexts | 2.2 / 12 / 46 / 240 ms |
+| Client: decrypt one total | 61 ms |
+| Plaintext sum of 500 numbers, for comparison | 0.032 ms |
 | Storage per number: plaintext / Paillier ciphertext | 8 bytes / 512 bytes |
 
-- **RQ1.** AES adds almost nothing. Paillier dominates: a typical upload like the sample CSV takes about half a second to encrypt, and a CSV at the 500-cell limit takes about 15 s. Summing 500 numbers through encryption (encrypt, add, decrypt) costs about 440,000 times as much as a plaintext sum, and each number takes 64 times more storage.
-- **RQ2.** Both costs grow linearly (29 ms per cell on the client, about 0.02 ms per ciphertext on the server). Encrypting a value costs the client about 1,500 times what adding it costs the server. **The server's work is cheap only because the expensive step has moved to the user's device**, which is also where the slowest hardware is. Reading any total costs one decryption (47 ms), however many values it covers.
+**Answer to RQ1.** AES adds almost nothing. Paillier adds about 32 ms per number, so a typical upload like the sample CSV takes 0.6 s to encrypt and a file at the 500-cell limit about 16 s. A sum through encryption costs about 500,000 times a plaintext sum, and each number takes 64 times more storage. *(Table 2, rows 1–3 and 7–8.)*
 
-## 5. Validation
+**Answer to RQ2.** The client does about 1,400 times more work per value than the server (32 ms to encrypt against about 0.02 ms to add), and both costs grow linearly. The server's work is cheap only because the expensive step has moved to the user's device, where hardware is slowest. Reading any total costs one decryption. *(Table 2, rows 2 and 4–6.)*
 
-- **62 automated tests**, run by GitHub Actions on every push. They cover the cryptography, the encryption done before upload, a scan confirming the app never writes keys to browser storage, the server's access rules, and homomorphic sums on an in-memory database.
-- **Claims audit.** Every claim in the README is mapped to named tests in `docs/claims-evidence.md`. A test fails if that document cites a test that does not exist. The audit found claims that nothing proved, including untested hardware requirements, performance figures not produced by a repeatable script, and UI behaviour without tests. They were removed or reworded, and the document records each correction.
-- **Sabotage checks.** Deliberately breaking access control, and separately sending files unencrypted, made the relevant tests fail.
+**Answer to RQ3.** The server learns the metadata and sizes listed in Table 1, but not file contents, CSV values, totals or keys. Ciphertext lengths matched the rate expected by chance, so they gave no sign of leaking values. *(Table 1 and the ciphertext-length result above.)*
 
-## 6. Relation to the 2024 project report
+## 6. Validation
 
-In the 2024 prototype, a separate encryption server encrypted files after upload and decrypted them for download, so that server handled plaintext. The report concluded that homomorphic encryption should not be used for files at rest, and recommended symmetric encryption for files with homomorphic encryption protecting the keys.
+- **62 automated tests**, run by GitHub Actions on every push. They cover the cryptography, the encryption done before upload, the server's access rules, and homomorphic sums on an in-memory database. One test is a static scan of the source code for browser-storage APIs. It checks that keys are never written to storage in the app's own code, but it does not run the app.
+- **Claims audit.** Each claim in the README cites test IDs in `docs/claims-evidence.md`, and a test fails if that document cites a test that does not exist. Claims that nothing proved were removed or reworded, with each correction recorded. Deliberately breaking access control, and separately sending files unencrypted, made the relevant tests fail.
 
-The current system follows the first recommendation: files are encrypted with AES, in the browser. It departs from the second: keys are protected by standard AES key wrapping, because nobody needs to compute on a key. Homomorphic encryption is used only for the numbers the server must add, and the 500-cell limit caps its measured cost.
+## 7. Relation to the 2024 project report
 
-## 7. Limitations and next steps
+In the 2024 prototype, a separate encryption server handled every file in plaintext. That report recommended symmetric encryption for files and homomorphic encryption for keys. The current system keeps the first part, but in the browser. For keys, it encrypts the Paillier private key with the passphrase-derived AES key instead, because nobody needs to compute on a key.
 
-- **Integrity of results.** Outside this threat model, a malicious server could return a wrong encrypted total undetected. Verifiable computation or client-side spot checks would address this.
-- **Measurements on real devices.** The benchmarks ran in Node.js on a cloud machine. The next step is to run them in browsers on mid-range phones and laptops, and to move Paillier into a Web Worker so it does not block the page.
-- **Leakage.** Metadata, column headings, cell counts and approximate file sizes are visible (section 3). Padding and encrypted metadata would reduce this.
-- **Scheme choice.** Paillier allows only addition, and it is not post-quantum: its security rests on factoring. Lattice-based schemes (BFV, CKKS) support more operations and resist quantum attacks, at a higher cost. Comparing them in the same workflow is a natural extension.
-- **Key management and review.** There is no passphrase recovery or key rotation, and the passphrase is shared outside the app. The Paillier code has not been independently audited, so a production system should use a reviewed library. Files uploaded before encryption was added remain unencrypted.
+## 8. Limitations and next steps
+
+- **Integrity (out of scope).** A malicious server could return a wrong total undetected. Verifiable computation or client-side spot checks would address this.
+- **Real devices.** Next, measure in browsers on mid-range phones and laptops, and move Paillier into a Web Worker so it does not block the page.
+- **Leakage.** Metadata, column headings, cell counts and approximate file sizes are visible; padding and encrypted metadata would reduce this.
+- **Scheme choice.** Paillier supports only addition and is not post-quantum. Comparing BFV or CKKS in the same workflow is a natural extension.
+- **Key management and review.** There is no passphrase recovery or key rotation. The Paillier code has not been independently audited. Files uploaded before encryption was added remain unencrypted.

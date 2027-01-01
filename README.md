@@ -93,21 +93,21 @@ sequenceDiagram
 ```
 
 ### Performance
-Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark`. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon) running Node.js 24, not a laptop or phone. Each operation runs on one CPU core, so a phone or older laptop will be slower, especially for Paillier. Full results, including fastest and slowest runs, a plaintext baseline, scaling to 10,000 cells and storage overhead, are in [docs/benchmark-results.md](docs/benchmark-results.md).
+Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark` at commit `6b6a034`. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon) running Node.js 24, not a laptop or phone. Each operation runs on one CPU core, so a phone or older laptop will be slower, especially for Paillier. Full results, including fastest and slowest runs, a plaintext baseline, scaling to 10,000 cells and storage overhead, are in [docs/benchmark-results.md](docs/benchmark-results.md).
 
 | Operation | Average time |
 |---|---|
 | Unlocking a workspace (PBKDF2, 600,000 iterations) | 120 ms |
-| Generating a Paillier key pair (once per workspace) | 500 ms (varied from 290 to 840 ms) |
-| AES-encrypting a 1 MB file | 0.94 ms |
-| AES-encrypting a 10 MB file | 9.9 ms |
-| Paillier-encrypting one number (CRT method) | 29 ms |
-| Paillier-encrypting one number (public key only) | 50 ms |
-| Encrypting the sample CSV for upload (157 bytes, 18 numeric cells) | 560 ms |
-| Paillier-encrypting 500 cells, the per-file limit (estimated from the per-number cost) | 15 s |
-| Server adding 500 encrypted numbers | 10 ms |
-| Decrypting one total | 47 ms |
-| Plaintext sum of the same 500 numbers, for comparison | 0.034 ms |
+| Generating a Paillier key pair (once per workspace) | 480 ms (varied from 220 ms to 1.4 s) |
+| AES-encrypting a 1 MB file | 0.80 ms |
+| AES-encrypting a 10 MB file | 11 ms |
+| Paillier-encrypting one number (CRT method) | 32 ms |
+| Paillier-encrypting one number (public key only) | 55 ms |
+| Encrypting the sample CSV for upload (157 bytes, 18 numeric cells) | 620 ms |
+| Paillier-encrypting 500 cells, the per-file limit (estimated from the per-number cost) | 16 s |
+| Server adding 500 encrypted numbers | 12 ms |
+| Decrypting one total | 61 ms |
+| Plaintext sum of the same 500 numbers, for comparison | 0.032 ms |
 
 The server's additions are cheap only because the expensive step, Paillier encryption, happens on the user's device. Each encrypted number takes 512 bytes, against 8 bytes for the plain number.
 
