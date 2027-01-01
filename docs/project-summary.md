@@ -65,7 +65,7 @@ Averages of 10 runs, measured with `npm run benchmark` at commit `10f3c52` in No
 ## 6. Validation
 
 - **63 automated tests**, run by GitHub Actions on every push. They cover the cryptography, the encryption done before upload, the server's access rules, and homomorphic sums on an in-memory database. One test is a static scan of the source code for browser-storage APIs. It checks that keys are never written to storage in the app's own code, but it does not run the app.
-- **Claims audit.** Each claim in the README cites test IDs in `docs/claims-evidence.md`, and a test fails if that document cites a test that does not exist. Claims that nothing proved were removed or reworded, with each correction recorded. Deliberately breaking access control, and separately sending files unencrypted, made the relevant tests fail.
+- **Claims audit.** Each claim in the README cites test IDs in `docs/claims-evidence.md`. Tests fail if that document cites a test that is not declared under its exact name and group, or if its index count is wrong. Claims that nothing proved were removed or reworded, with each correction recorded. Deliberately breaking access control, and separately sending files unencrypted, made the relevant tests fail.
 
 ## 7. Relation to the 2024 project report
 
