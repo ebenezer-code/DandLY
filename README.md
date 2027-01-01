@@ -14,7 +14,7 @@ DandLY runs in a modern web browser (it needs the Web Crypto API and JavaScript 
 
 It has been built and tested on:
 •	Ubuntu Linux in GitHub Actions (Node.js 22), where every push is typechecked, linted and tested
-•	a GitHub Codespace with a 2-core Intel Xeon Platinum 8370C and Node.js 24, where the [benchmarks](docs/benchmark-results.md) were measured
+•	a GitHub Codespace with a 2-core Intel Xeon Platinum 8573C and Node.js 24, where the [benchmarks](docs/benchmark-results.md) were measured
 
 ## System Architecture
 This project uses a monolithic application structure, in which all parts of the app are written and deployed together - frontend, backend + database. Separate modules are where each of the functionalities is carried out within this monolithic structure. Frontend is built on Next.js and produces an orchestrated user interface. Back-end uses Convex that takes care of the application logic as well as putting interactions with database. Clerk handles sign-in and organization membership, and the Convex functions check that membership and the user's role before every read or change. The website is hosted on Vercel and the backend on Convex, so the code lives in one repository but runs on two hosted services.
@@ -100,21 +100,21 @@ sequenceDiagram
 ```
 
 ### Performance
-Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark` at commit `6b6a034`. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon) running Node.js 24, not a laptop or phone. Each operation runs on one CPU core, so a phone or older laptop will be slower, especially for Paillier. Full results, including fastest and slowest runs, a plaintext baseline, scaling to 10,000 cells and storage overhead, are in [docs/benchmark-results.md](docs/benchmark-results.md).
+Averages of 10 runs with 2048-bit Paillier keys, measured by `npm run benchmark` at commit `10f3c52`. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon) running Node.js 24, not a laptop or phone. Each operation runs on one CPU core, so a phone or older laptop will be slower, especially for Paillier. Full results, including fastest and slowest runs, a plaintext baseline, scaling to 10,000 cells and storage overhead, are in [docs/benchmark-results.md](docs/benchmark-results.md).
 
 | Operation | Average time |
 |---|---|
-| Unlocking a workspace (PBKDF2, 600,000 iterations) | 120 ms |
-| Generating a Paillier key pair (once per workspace) | 480 ms (varied from 220 ms to 1.4 s) |
-| AES-encrypting a 1 MB file | 0.80 ms |
-| AES-encrypting a 10 MB file | 11 ms |
-| Paillier-encrypting one number (CRT method) | 32 ms |
-| Paillier-encrypting one number (public key only) | 55 ms |
-| Encrypting the sample CSV for upload (157 bytes, 18 numeric cells) | 620 ms |
-| Paillier-encrypting 500 cells, the per-file limit (estimated from the per-number cost) | 16 s |
-| Server adding 500 encrypted numbers | 12 ms |
-| Decrypting one total | 61 ms |
-| Plaintext sum of the same 500 numbers, for comparison | 0.032 ms |
+| Unlocking a workspace (PBKDF2, 600,000 iterations) | 100 ms |
+| Generating a Paillier key pair (once per workspace) | 410 ms (varied from 220 ms to 630 ms) |
+| AES-encrypting a 1 MB file | 0.85 ms |
+| AES-encrypting a 10 MB file | 10 ms |
+| Paillier-encrypting one number (CRT method) | 29 ms |
+| Paillier-encrypting one number (public key only) | 49 ms |
+| Encrypting the sample CSV for upload (157 bytes, 18 numeric cells) | 550 ms |
+| Paillier-encrypting 500 cells, the per-file limit (estimated from the per-number cost) | 14 s |
+| Server adding 500 encrypted numbers | 11 ms |
+| Decrypting one total | 52 ms |
+| Plaintext sum of the same 500 numbers, for comparison | 0.033 ms |
 
 The server's additions are cheap only because the expensive step, Paillier encryption, happens on the user's device. Each encrypted number takes 512 bytes, against 8 bytes for the plain number.
 

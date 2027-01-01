@@ -37,30 +37,30 @@ Most cloud storage providers hold the keys to the files they store, so a breach 
 | PBKDF2 salt and iteration count; the Paillier public key | The passphrase, the AES key, the Paillier private key |
 | The encrypted totals it computes | The values of those totals |
 
-**Ciphertext length.** Hexadecimal drops leading zeros, so a ciphertext is shorter than 1,024 digits when it is below 16^1023. For the benchmark key, evenly spread ciphertexts would fall below that 10.41% of the time. The measured rate over 10,000 ciphertexts was 10.44%, and a chi-square test across length classes gave χ² = 2.09 (2 degrees of freedom; 5% critical value 5.99). Shorter and full-length ciphertexts hid almost the same average value. This is consistent with length being independent of the value, but it is not a proof. The guarantee is Paillier's semantic security under DCR.
+**Ciphertext length.** Hexadecimal drops leading zeros, so a ciphertext is shorter than 1,024 digits when it is below 16^1023. For the benchmark key, evenly spread ciphertexts would fall below that 11.40% of the time. The measured rate over 10,000 ciphertexts was 11.79%. A chi-square test on all 10,000, with lengths expected fewer than 5 times pooled into a class "1022 or shorter", gave χ² = 1.58 (2 degrees of freedom; 5% critical value 5.99). Shorter and full-length ciphertexts hid similar average values (48,155 and 50,225). This is consistent with length being independent of the value, but it is weak evidence, not a proof: 88% of ciphertexts have the full length, so only a large effect would show. The guarantee is Paillier's semantic security under DCR.
 
 ## 5. Results and answers
 
-Averages of 10 runs, measured with `npm run benchmark` at commit `6b6a034` in Node.js 24. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon), not a laptop or phone, and each operation uses one core. A previous run on the same machine was about 10% faster. Full tables are in `docs/benchmark-results.md`.
+Averages of 10 runs, measured with `npm run benchmark` at commit `10f3c52` in Node.js 24. The machine was a GitHub Codespace (a cloud virtual machine with a 2-core Intel Xeon Platinum 8573C), not a laptop or phone, and each operation uses one core. Timings depend on the hardware: the previous run, at commit `6b6a034` on a Xeon Platinum 8370C, took 643 ms to encrypt 20 numbers (32 ms each), against 576 ms (29 ms) here. Full tables are in `docs/benchmark-results.md`.
 
 *Table 2. Timing and storage results.*
 
 | Measurement | Result |
 |---|---|
-| AES-256-GCM, encrypt a 1 MB / 10 MB file | 0.80 ms / 11 ms |
-| Paillier, encrypt one number (CRT method / public key only) | 32 ms / 55 ms |
-| Upload encryption of the sample CSV (157 bytes, 18 numeric cells) | 620 ms |
-| Client: encrypt 2,000 / 10,000 cells (*indicative*: 3 runs / 1 run) | 65 s / 330 s |
-| Server: add 100 / 500 / 2,000 / 10,000 ciphertexts | 2.2 / 12 / 46 / 240 ms |
-| Client: decrypt one total | 61 ms |
-| Plaintext sum of 500 numbers, for comparison | 0.032 ms |
+| AES-256-GCM, encrypt a 1 MB / 10 MB file | 0.85 ms / 10 ms |
+| Paillier, encrypt one number (CRT method / public key only) | 29 ms / 49 ms |
+| Upload encryption of the sample CSV (157 bytes, 18 numeric cells) | 550 ms |
+| Client: encrypt 2,000 / 10,000 cells (*indicative*: 3 runs / 1 run) | 58 s / 290 s |
+| Server: add 100 / 500 / 2,000 / 10,000 ciphertexts | 2.0 / 11 / 40 / 210 ms |
+| Client: decrypt one total | 52 ms |
+| Plaintext sum of 500 numbers, for comparison | 0.033 ms |
 | Storage per number: plaintext / Paillier ciphertext | 8 bytes / 512 bytes |
 
-**Answer to RQ1.** These are computation times on the user's device, before the upload starts; network and database time are not included. AES adds almost nothing. Paillier adds about 32 ms per number, so a typical upload like the sample CSV takes 0.6 s to encrypt and a file at the 500-cell limit about 16 s. A sum through encryption costs about 500,000 times a plaintext sum, and each number takes 64 times more storage. *(Table 2, rows 1–3 and 7–8.)*
+**Answer to RQ1.** These are computation times on the user's device, before the upload starts; network and database time are not included. AES adds almost nothing. Paillier adds about 29 ms per number, so a typical upload like the sample CSV takes 0.55 s to encrypt and a file at the 500-cell limit about 14 s. A sum through encryption costs about 440,000 times a plaintext sum, and each number takes 64 times more storage. *(Table 2, rows 1–3 and 7–8.)*
 
-**Answer to RQ2.** The client does about 1,400 times more work per value than the server (32 ms to encrypt against about 0.02 ms to add), and both costs grow linearly. The server's work is cheap only because the expensive step has moved to the user's device, where hardware is slowest. Reading any total costs one decryption. *(Table 2, rows 2 and 4–6.)*
+**Answer to RQ2.** The client does about 1,400 times more work per value than the server (29 ms to encrypt against about 0.02 ms to add), and both costs grow linearly. The server's work is cheap only because the expensive step has moved to the user's device, where hardware is slowest. Reading any total costs one decryption. *(Table 2, rows 2 and 4–6.)*
 
-**Answer to RQ3.** The server learns the metadata and sizes listed in Table 1, but not file contents, CSV values, totals or keys. Ciphertext lengths matched the rate expected by chance, so they gave no sign of leaking values. *(Table 1 and the ciphertext-length result above.)*
+**Answer to RQ3.** The server learns the metadata and sizes listed in Table 1, but not file contents, CSV values, totals or keys. Ciphertext lengths were close to the rate expected by chance, so they gave no sign of leaking values, though the test can only detect a large effect. *(Table 1 and the ciphertext-length result above.)*
 
 ## 6. Validation
 
